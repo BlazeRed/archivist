@@ -76,6 +76,16 @@ fn remove_image_from_group(state: tauri::State<'_, Arc<AppState>>, image_id: Str
 }
 
 #[tauri::command]
+fn move_images_to_group(state: tauri::State<'_, Arc<AppState>>, image_ids: Vec<String>, from_group_id: i64, to_group_id: i64) -> Result<(), error::AppError> {
+    state.db().move_images_to_group(&image_ids, from_group_id, to_group_id)
+}
+
+#[tauri::command]
+fn merge_groups(state: tauri::State<'_, Arc<AppState>>, from_id: i64, into_id: i64) -> Result<(), error::AppError> {
+    state.db().merge_groups(from_id, into_id)
+}
+
+#[tauri::command]
 fn get_images_in_group(state: tauri::State<'_, Arc<AppState>>, group_id: i64) -> Result<Vec<String>, error::AppError> {
     state.db().get_images_in_group(group_id)
 }
@@ -134,10 +144,11 @@ async fn execute_import(
     plan: commands::ImportPlan,
     resolutions: Vec<commands::ImportResolution>,
     archive_path: String,
+    group_name: Option<String>,
 ) -> Result<commands::ImportResult, error::AppError> {
     let db = state.db_for(&archive_path)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        commands::execute_import(plan, resolutions, &archive_path, &*db, &app)
+        commands::execute_import(plan, resolutions, &archive_path, group_name, &*db, &app)
     })
     .await
     .map_err(|e| error::AppError::Internal { message: e.to_string() })??;
@@ -425,6 +436,8 @@ pub fn run() {
             add_image_to_group,
             remove_image_from_group,
             get_images_in_group,
+            move_images_to_group,
+            merge_groups,
             get_groups_for_image,
             update_group,
             set_group_cover,

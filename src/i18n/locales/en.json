@@ -50,6 +50,9 @@
     "dragOrClick": "Drag a folder or file here",
     "dragOrClickSub": "or use the buttons below",
     "dropHere": "Drop to import",
+    "createGroup": "Create group from folder",
+    "groupName": "Group name",
+    "createGroupOnly": "Create group",
     "importCount_one": "Import {{count}} item",
     "importCount_other": "Import {{count}} items",
     "noMediaFound": "No media found in the source.",
@@ -63,7 +66,8 @@
     "sourceDeleted": "Source files deleted",
     "newImport": "New import",
     "showInTimeline": "Show in Timeline",
-    "openFolder": "Open folder"
+    "openFolder": "Open folder",
+    "openGroup": "Open group"
   },
   "timeline": {
     "noMedia": "No media in archive",
@@ -143,7 +147,16 @@
     "deleteGroup": "Delete group",
     "addMediaTo": "Add media to {{name}}",
     "addMediaError": "Could not add media to the group",
-    "loadMediaError": "Could not load media"
+    "loadMediaError": "Could not load media",
+    "moveTo": "Move to…",
+    "copyTo": "Copy to…",
+    "movedToast": "{{count}} items moved to {{name}}",
+    "copiedToast": "{{count}} items copied to {{name}}",
+    "mergeInto": "Merge into…",
+    "mergeConfirmTitle": "Merge groups?",
+    "mergeConfirmBody": "Merge “{{from}}” into “{{into}}”? The items of “{{from}}” ({{count}}) move to “{{into}}” and “{{from}}” is deleted.",
+    "mergedToast": "Groups merged into {{name}}",
+    "mergeError": "Could not merge groups"
   },
   "settings": {
     "title": "Settings",

@@ -443,11 +443,11 @@ impl super::Database {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::db::Database;
 
-    fn new_image(id: &str) -> NewImage {
+    pub(crate) fn new_image(id: &str) -> NewImage {
         NewImage {
             id: id.to_string(),
             filename: format!("{id}.jpg"),

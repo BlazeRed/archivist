@@ -75,6 +75,7 @@ pub struct ImportResult {
     pub skipped: usize,
     pub errors: Vec<String>,
     pub imported_sources: Vec<String>,
+    pub group_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -325,13 +326,14 @@ pub fn execute_import(
     plan: ImportPlan,
     resolutions: Vec<ImportResolution>,
     archive_path: &str,
+    group_name: Option<String>,
     db: &crate::db::Database,
     app: &tauri::AppHandle,
 ) -> Result<ImportResult, AppError> {
     use rayon::prelude::*;
     use tauri::Emitter;
 
-    let (prepared, skipped) = prepare_imports(&plan, &resolutions, archive_path);
+    let (prepared, skipped, mut members) = prepare_imports(&plan, &resolutions, archive_path);
 
     // Phase 2 — parallel: copy + thumbnail + DB insert, one item at a time.
     // `import_one` is atomic per item (rolls back the copy if the DB insert
@@ -359,29 +361,63 @@ pub fn execute_import(
 
     for r in results {
         match r {
-            Ok((_, src)) => {
+            Ok((image, src)) => {
                 imported += 1;
+                members.push((image.id, image.taken_at));
                 imported_sources.push(src);
             }
             Err(e) => errors.push(e),
         }
     }
 
-    Ok(ImportResult { imported, skipped, errors, imported_sources })
+    // The files are already in the archive: a failed group is reported, not fatal
+    let group_id = group_name
+        .and_then(|name| group_imported(db, &name, &members).transpose())
+        .transpose()
+        .unwrap_or_else(|e| {
+            errors.push(format!("Group not created: {e}"));
+            None
+        });
+
+    Ok(ImportResult { imported, skipped, errors, imported_sources, group_id })
 }
 
-/// Phase 1 — serial: destinations and filenames for every item to import, plus the skipped count.
+/// Creates a group holding `members` (id, taken_at), covered by the oldest one.
+/// Returns `None` without creating anything if the name is blank or there is nothing to group.
+fn group_imported(
+    db: &crate::db::Database,
+    name: &str,
+    members: &[(String, Option<String>)],
+) -> Result<Option<i64>, AppError> {
+    let name = name.trim();
+    // Dated before undated; on a tie the first one wins
+    let Some((cover, _)) = members.iter().min_by_key(|(_, taken_at)| (taken_at.is_none(), taken_at)) else {
+        return Ok(None);
+    };
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let group_id = db.create_group(name)?;
+    let ids: Vec<String> = members.iter().map(|(id, _)| id.clone()).collect();
+    db.add_images_to_group_bulk(&ids, group_id)?;
+    db.set_group_cover(group_id, cover)?;
+    Ok(Some(group_id))
+}
+
+/// Phase 1 — serial: destinations and filenames for every item to import, plus the skipped count
+/// and the (id, taken_at) of the archived duplicates among the skipped ones.
 /// Every item gets a name free both on disk and among the names already handed out in this
 /// batch, so a photo never lands on another one that merely shares its filename.
 fn prepare_imports(
     plan: &ImportPlan,
     resolutions: &[ImportResolution],
     archive_path: &str,
-) -> (Vec<PreparedImport>, usize) {
+) -> (Vec<PreparedImport>, usize, Vec<(String, Option<String>)>) {
     let resolution_map: HashMap<&str, &ImportAction> =
         resolutions.iter().map(|r| (r.hash.as_str(), &r.action)).collect();
 
     let mut skipped = 0usize;
+    let mut duplicates = Vec::new();
     let mut prepared: Vec<PreparedImport> = Vec::new();
     let mut reserved: HashSet<PathBuf> = HashSet::new();
     let mut seen_hashes: HashSet<&str> = HashSet::new();
@@ -395,6 +431,9 @@ fn prepare_imports(
         // Same file twice in the source: a second copy would only leave an orphan behind
         if should_skip || !seen_hashes.insert(image.hash.as_str()) {
             skipped += 1;
+            if let (true, Some(c)) = (should_skip, &image.conflict) {
+                duplicates.push((c.existing_id.clone(), image.taken_at.clone()));
+            }
             continue;
         }
 
@@ -442,7 +481,7 @@ fn prepare_imports(
         });
     }
 
-    (prepared, skipped)
+    (prepared, skipped, duplicates)
 }
 
 /// Copies into a file that must not exist yet: a name taken since phase 1 fails the item
@@ -882,7 +921,7 @@ mod tests {
             conflicts_count: 0,
         };
 
-        let (prepared, skipped) = prepare_imports(&plan, &[], &archive_path);
+        let (prepared, skipped, _) = prepare_imports(&plan, &[], &archive_path);
         assert_eq!((prepared.len(), skipped), (2, 1));
         for p in prepared {
             import_one(p, &archive_path, &db).unwrap();
@@ -946,7 +985,7 @@ mod tests {
         };
         let replace = [ImportResolution { hash: hash.clone(), action: ImportAction::Replace }];
 
-        let (prepared, _) = prepare_imports(&plan, &replace, &archive_path);
+        let (prepared, _, _) = prepare_imports(&plan, &replace, &archive_path);
         for p in prepared {
             import_one(p, &archive_path, &db).unwrap();
         }
@@ -959,5 +998,51 @@ mod tests {
         assert!(img.trashed_at.is_none());
         assert!(img.is_favourite);
         assert_eq!(db.get_images_in_group(group).unwrap(), vec![hash]);
+    }
+
+    #[test]
+    fn import_group_holds_new_and_skipped_duplicate_images() {
+        let archive_dir = tempfile::tempdir().unwrap();
+        let archive_path = archive_dir.path().to_str().unwrap().to_string();
+        let db = Database::new(&archive_dir.path().join(".archivist/archivist.db")).unwrap();
+        for id in ["new", "dup"] {
+            db.insert_image(&NewImage {
+                id: id.into(),
+                filename: format!("{id}.jpg"),
+                file_path: format!("No Date/{id}.jpg"),
+                taken_at: None,
+                width: None, height: None, file_size: None, has_exif: false,
+                date_source: None, thumbnail_path: None, media_type: "image".into(),
+                duration_ms: None, codec: None, rotation: None, web_path: None,
+                latitude: None, longitude: None,
+            }).unwrap();
+        }
+        let plan = ImportPlan {
+            images: vec![AnalyzedImage {
+                taken_at: Some("2020-01-01T00:00:00+00:00".to_string()),
+                conflict: Some(ConflictInfo {
+                    existing_id: "dup".to_string(),
+                    existing_path: "No Date/dup.jpg".to_string(),
+                    existing_date: None,
+                }),
+                ..sample_analyzed("dup")
+            }],
+            total_size: 0,
+            conflicts_count: 1,
+        };
+        let (_, _, mut members) = prepare_imports(&plan, &[], &archive_path);
+        members.insert(0, ("new".to_string(), None));
+
+        assert_eq!(group_imported(&db, "  ", &members).unwrap(), None);
+        assert_eq!(group_imported(&db, "Trip", &[]).unwrap(), None);
+        assert!(db.get_all_groups().unwrap().is_empty());
+
+        let group = group_imported(&db, " Trip ", &members).unwrap().unwrap();
+        let mut ids = db.get_images_in_group(group).unwrap();
+        ids.sort();
+        assert_eq!(ids, vec!["dup", "new"]);
+        let saved = db.get_all_groups().unwrap().remove(0);
+        assert_eq!(saved.name, "Trip");
+        assert_eq!(saved.cover_image_id.as_deref(), Some("dup"), "the dated one is the cover");
     }
 }
