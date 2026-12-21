@@ -95,7 +95,7 @@ All registered in `lib.rs` via `tauri::generate_handler![]`:
 | `get_groups_for_image(image_id)` → `Vec<i64>` | Group IDs for image |
 | `scan_source(source_path)` | Scan folder for importable images |
 | `create_import_plan(images)` | Build plan with conflict detection |
-| `execute_import(plan, resolutions, archive_path)` | Run import |
+| `execute_import(plan, resolutions, archive_path, group_name?)` | Run import; `group_name` also groups the imported and skipped-duplicate items (`ImportResult.group_id`) |
 | `export_group(group_id, dest_path)` | Copy group images to folder |
 | `rescan_archive()` | Re-index archive files; archive path read from AppState. Returns missing files as `RescanResult.missing` — never deletes them itself |
 | `remove_missing_images(ids)` | Delete DB records for missing files the user has explicitly confirmed |

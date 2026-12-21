@@ -134,10 +134,11 @@ async fn execute_import(
     plan: commands::ImportPlan,
     resolutions: Vec<commands::ImportResolution>,
     archive_path: String,
+    group_name: Option<String>,
 ) -> Result<commands::ImportResult, error::AppError> {
     let db = state.db_for(&archive_path)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        commands::execute_import(plan, resolutions, &archive_path, &*db, &app)
+        commands::execute_import(plan, resolutions, &archive_path, group_name, &*db, &app)
     })
     .await
     .map_err(|e| error::AppError::Internal { message: e.to_string() })??;
