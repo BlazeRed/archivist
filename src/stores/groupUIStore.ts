@@ -10,12 +10,18 @@ interface GroupUIState {
   clearSelection: () => void;
   setSelectionMode: (enabled: boolean) => void;
   getSelectedCount: () => number;
+  /** Group the Groups page must open next (set by the import summary) */
+  pendingGroupId: number | null;
+  setPendingGroupId: (id: number | null) => void;
 }
 
 export const useGroupUIStore = create<GroupUIState>((set, get) => ({
   selectedImageIds: new Set(),
   isSelectionMode: false,
   lastSelectedId: null,
+  pendingGroupId: null,
+
+  setPendingGroupId: (id) => set({ pendingGroupId: id }),
 
   toggleSelection: (imageId) => {
     const newSet = new Set(get().selectedImageIds);

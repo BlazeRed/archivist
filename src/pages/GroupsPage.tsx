@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, type MouseEvent, type ReactNode } from 'react';
-import { ChevronLeftIcon, CircleMinusIcon, FolderIcon, FolderOutputIcon, ImageIcon, LoaderCircleIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { ChevronLeftIcon, CircleMinusIcon, CopyIcon, FolderIcon, FolderInputIcon, FolderOutputIcon, ImageIcon, LoaderCircleIcon, MergeIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -23,6 +23,7 @@ import type { Image, GroupWithCount } from '../types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -48,6 +49,7 @@ export function GroupsPage() {
   const [renamingGroupId, setRenamingGroupId] = useState<number | null>(null);
   const [groupName, setGroupName] = useState('');
   const [deletingGroupId, setDeletingGroupId] = useState<number | null>(null);
+  const [mergeIntoId, setMergeIntoId] = useState<number | null>(null);
   const [showAddMedia, setShowAddMedia] = useState(false);
   const [exportingGroupId, setExportingGroupId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,6 +74,16 @@ export function GroupsPage() {
       console.error('Failed to load group images:', e);
     }
   };
+
+  // "Open group" from the import summary. Refetch first: the group was just created
+  const pendingGroupId = useGroupUIStore((s) => s.pendingGroupId);
+  useEffect(() => {
+    if (pendingGroupId === null) return;
+    useGroupUIStore.getState().setPendingGroupId(null);
+    exitSelection();
+    fetchGroups();
+    handleOpenGroup(pendingGroupId);
+  }, [pendingGroupId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleBack = () => {
     setView('grid');
@@ -170,6 +182,56 @@ export function GroupsPage() {
     setBusy(false);
   };
 
+  const handleMoveSelected = async (to: GroupWithCount) => {
+    if (selectedGroupId === null) return;
+    setBusy(true);
+    const ids = [...selected];
+    try {
+      await invoke('move_images_to_group', { imageIds: ids, fromGroupId: selectedGroupId, toGroupId: to.id });
+      setGroupImages(prev => prev.filter(img => !ids.includes(img.id)));
+      clearSelection();
+      fetchGroups();
+      toast.success(t('groups.movedToast', { count: ids.length, name: to.name }));
+    } catch (e) {
+      toast.error(t('groups.addMediaError'));
+      console.error('Failed to move images:', e);
+    }
+    setBusy(false);
+  };
+
+  const handleCopySelected = async (to: GroupWithCount) => {
+    setBusy(true);
+    const ids = [...selected];
+    try {
+      await invoke('add_images_to_group_bulk', { imageIds: ids, groupId: to.id });
+      clearSelection();
+      fetchGroups();
+      toast.success(t('groups.copiedToast', { count: ids.length, name: to.name }));
+    } catch (e) {
+      toast.error(t('groups.addMediaError'));
+      console.error('Failed to copy images:', e);
+    }
+    setBusy(false);
+  };
+
+  const handleConfirmMerge = async () => {
+    const from = selectedGroupId;
+    const into = mergeIntoId;
+    setMergeIntoId(null);
+    if (from === null || into === null) return;
+    const name = groups.find(g => g.id === into)?.name ?? '';
+    try {
+      await invoke('merge_groups', { fromId: from, intoId: into });
+      exitSelection();
+      await fetchGroups();
+      await handleOpenGroup(into);
+      toast.success(t('groups.mergedToast', { name }));
+    } catch (e) {
+      toast.error(t('groups.mergeError'));
+      console.error('Failed to merge groups:', e);
+    }
+  };
+
   const handleSetCover = async () => {
     if (selectedGroupId === null || selected.size !== 1) return;
     try {
@@ -185,6 +247,8 @@ export function GroupsPage() {
 
   const selectedGroup = groups.find(g => g.id === selectedGroupId);
   const deletingGroup = groups.find(g => g.id === deletingGroupId);
+  const otherGroups = groups.filter(g => g.id !== selectedGroupId);
+  const mergeTarget = groups.find(g => g.id === mergeIntoId);
 
   return (
     // Full-height, pulled up under the fixed topbar so the content scrolls beneath the floating chrome (like Timeline)
@@ -221,6 +285,18 @@ export function GroupsPage() {
               <CircleMinusIcon />
               {t('detail.removeFromGroup')}
             </Button>
+            <GroupMenu groups={otherGroups} onPick={handleMoveSelected}>
+              <Button variant="outline" className={cn(ROW_BUTTON, 'bg-popover hover:bg-card')} disabled={busy || selected.size === 0 || otherGroups.length === 0}>
+                <FolderInputIcon />
+                {t('groups.moveTo')}
+              </Button>
+            </GroupMenu>
+            <GroupMenu groups={otherGroups} onPick={handleCopySelected}>
+              <Button variant="outline" className={cn(ROW_BUTTON, 'bg-popover hover:bg-card')} disabled={busy || selected.size === 0 || otherGroups.length === 0}>
+                <CopyIcon />
+                {t('groups.copyTo')}
+              </Button>
+            </GroupMenu>
             <SelectModeButton active onToggle={exitSelection} />
           </>
         ) : (
@@ -240,6 +316,14 @@ export function GroupsPage() {
                 {exportingGroupId === selectedGroupId ? <LoaderCircleIcon className="animate-spin" /> : <FolderOutputIcon />}
                 {t('groups.export')}
               </Button>
+            )}
+            {otherGroups.length > 0 && (
+              <GroupMenu groups={otherGroups} onPick={g => setMergeIntoId(g.id)}>
+                <Button variant="outline" className={cn(ROW_BUTTON, 'bg-popover hover:bg-card')}>
+                  <MergeIcon />
+                  {t('groups.mergeInto')}
+                </Button>
+              </GroupMenu>
             )}
             <Tooltip>
               <TooltipTrigger asChild>
@@ -352,6 +436,22 @@ export function GroupsPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Merge confirm modal */}
+      <Dialog open={mergeIntoId !== null} onOpenChange={(open) => { if (!open) setMergeIntoId(null); }}>
+        <DialogContent className="w-96">
+          <DialogHeader>
+            <DialogTitle>{t('groups.mergeConfirmTitle')}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t('groups.mergeConfirmBody', { from: selectedGroup?.name, into: mergeTarget?.name, count: groupImages.length })}
+          </p>
+          <div className="flex gap-3 justify-end">
+            <Button variant="outline" onClick={() => setMergeIntoId(null)}>{t('common.cancel')}</Button>
+            <Button onClick={handleConfirmMerge}>{t('common.confirm')}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Delete confirm modal */}
       <Dialog open={deletingGroupId !== null} onOpenChange={(open) => { if (!open) setDeletingGroupId(null); }}>
         <DialogContent className="w-96">
@@ -366,6 +466,26 @@ export function GroupsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** Menu of destination groups; `children` is the trigger button */
+function GroupMenu({ groups, onPick, children }: {
+  groups: GroupWithCount[];
+  onPick: (group: GroupWithCount) => void;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-72 w-56">
+        {groups.map(g => (
+          <DropdownMenuItem key={g.id} onSelect={() => onPick(g)}>
+            <span className="truncate">{g.name}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

@@ -11,6 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { isBusyPhase, isFolderSource, selectGroupName, useImportStore } from '../stores/importStore';
+import { useGroupUIStore } from '../stores/groupUIStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { ConflictReview } from '../components/ConflictReview';
 import { ProgressBar } from '../components/ProgressBar';
@@ -194,6 +195,12 @@ export function ImportPage() {
     navigate('/');
   };
 
+  const handleOpenGroup = (groupId: number) => {
+    useGroupUIStore.getState().setPendingGroupId(groupId);
+    handleReset();
+    navigate('/groups');
+  };
+
   const handleDeleteSources = async () => {
     if (!result?.imported_sources) return;
     try {
@@ -304,6 +311,7 @@ export function ImportPage() {
               onDeleteSources={() => setShowDeleteConfirm(true)}
               onOpenFolder={() => revealItemInDir(archivePath).catch(() => {})}
               onShowInTimeline={handleShowInTimeline}
+              onOpenGroup={handleOpenGroup}
               onNewImport={handleReset}
             />
           ) : (
@@ -351,9 +359,9 @@ export function ImportPage() {
  *  leaving it alone keeps the files. */
 function CompleteSummary({
   result, inOpenArchive, cleanup, showErrors,
-  onToggleErrors, onDeleteSources, onOpenFolder, onShowInTimeline, onNewImport,
+  onToggleErrors, onDeleteSources, onOpenFolder, onShowInTimeline, onOpenGroup, onNewImport,
 }: {
-  result: { imported: number; skipped: number; errors: string[]; imported_sources: string[] };
+  result: { imported: number; skipped: number; errors: string[]; imported_sources: string[]; group_id?: number | null };
   inOpenArchive: boolean;
   cleanup: { failed: number } | null;
   showErrors: boolean;
@@ -361,6 +369,7 @@ function CompleteSummary({
   onDeleteSources: () => void;
   onOpenFolder: () => void;
   onShowInTimeline: () => void;
+  onOpenGroup: (groupId: number) => void;
   onNewImport: () => void;
 }) {
   const { t } = useTranslation();
@@ -428,6 +437,10 @@ function CompleteSummary({
 
       <div className="flex justify-end gap-2 mt-auto shrink-0">
         <Button variant="outline" onClick={onNewImport}>{t('import.newImport')}</Button>
+        {/* The group lives in the destination archive: reachable only if that one is open */}
+        {inOpenArchive && result.group_id != null && (
+          <Button variant="violet" onClick={() => onOpenGroup(result.group_id!)}>{t('import.openGroup')}</Button>
+        )}
         {inOpenArchive ? (
           <Button onClick={onShowInTimeline}>{t('import.showInTimeline')}</Button>
         ) : (

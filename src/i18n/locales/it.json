@@ -66,7 +66,8 @@
     "sourceDeleted": "File sorgente eliminati",
     "newImport": "Nuovo import",
     "showInTimeline": "Vedi nella Timeline",
-    "openFolder": "Apri cartella"
+    "openFolder": "Apri cartella",
+    "openGroup": "Apri gruppo"
   },
   "timeline": {
     "noMedia": "Nessun elemento nell'archivio",
@@ -146,7 +147,16 @@
     "deleteGroup": "Elimina gruppo",
     "addMediaTo": "Aggiungi media a {{name}}",
     "addMediaError": "Impossibile aggiungere i media al gruppo",
-    "loadMediaError": "Impossibile caricare i media"
+    "loadMediaError": "Impossibile caricare i media",
+    "moveTo": "Sposta in…",
+    "copyTo": "Copia in…",
+    "movedToast": "{{count}} elementi spostati in {{name}}",
+    "copiedToast": "{{count}} elementi copiati in {{name}}",
+    "mergeInto": "Unisci in…",
+    "mergeConfirmTitle": "Unire i gruppi?",
+    "mergeConfirmBody": "Unire «{{from}}» in «{{into}}»? Gli elementi di «{{from}}» ({{count}}) passano in «{{into}}» e «{{from}}» viene eliminato.",
+    "mergedToast": "Gruppi uniti in {{name}}",
+    "mergeError": "Impossibile unire i gruppi"
   },
   "settings": {
     "title": "Impostazioni",
