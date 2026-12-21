@@ -48,6 +48,7 @@ export interface ImportResult {
   skipped: number;
   errors: string[];
   imported_sources: string[];
+  group_id?: number | null;
 }
 
 export type ImportPhase = 'idle' | 'scanning' | 'analyzing' | 'thumbnailing' | 'review' | 'importing' | 'complete' | 'error';
@@ -55,6 +56,14 @@ export type ImportPhase = 'idle' | 'scanning' | 'analyzing' | 'thumbnailing' | '
 /** Phases that lock source/destination: changing them mid-run would mix results. */
 export const isBusyPhase = (phase: ImportPhase) =>
   phase === 'scanning' || phase === 'analyzing' || phase === 'thumbnailing' || phase === 'importing';
+
+/** A scanned folder lists its children; a single file lists itself. */
+export const isFolderSource = (s: ImportState) =>
+  s.scannedImages.length > 0 && s.scannedImages[0].path !== s.sourcePath;
+
+/** Name of the group the import will create, or null for none. */
+export const selectGroupName = (s: ImportState) =>
+  (s.createGroup && isFolderSource(s) && s.groupName.trim()) || null;
 
 interface ImportState {
   phase: ImportPhase;
@@ -67,6 +76,11 @@ interface ImportState {
   progress: { current: number; total: number; currentFile: string };
   result: ImportResult | null;
   error: string | null;
+  /** Folder sources only: group the imported items under `groupName` */
+  createGroup: boolean;
+  groupName: string;
+  setCreateGroup: (createGroup: boolean) => void;
+  setGroupName: (groupName: string) => void;
   setSourcePath: (path: string) => void;
   setArchivePath: (path: string) => Promise<void>;
   startAnalysis: () => Promise<void>;
@@ -89,12 +103,18 @@ export const useImportStore = create<ImportState>((set, get) => ({
   progress: { current: 0, total: 0, currentFile: '' },
   result: null,
   error: null,
+  createGroup: false,
+  groupName: '',
+
+  setCreateGroup: (createGroup) => set({ createGroup }),
+  setGroupName: (groupName) => set({ groupName }),
 
   // New source: the previous analysis no longer applies
   setSourcePath: (path) => {
     if (isBusyPhase(get().phase)) return;
     discardUnimportedThumbnails(get().analyzedImages, get().archivePath);
-    set({ sourcePath: path, ...EMPTY_ANALYSIS });
+    const groupName = path.split(/[\\/]/).filter(Boolean).pop() ?? '';
+    set({ sourcePath: path, createGroup: false, groupName, ...EMPTY_ANALYSIS });
   },
 
   // New destination: hashes stay valid, only conflicts and thumbnails depend on the archive
@@ -173,6 +193,7 @@ export const useImportStore = create<ImportState>((set, get) => ({
 
   startImport: async () => {
     const { importPlan, resolutions, archivePath } = get();
+    const groupName = selectGroupName(get());
     if (!importPlan) return;
 
     set({ phase: 'importing', progress: { current: 0, total: importPlan.images.length, currentFile: '' } });
@@ -193,6 +214,7 @@ export const useImportStore = create<ImportState>((set, get) => ({
         plan: importPlan,
         resolutions,
         archivePath,
+        groupName,
       });
 
       set({

@@ -10,12 +10,15 @@ import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { isBusyPhase, useImportStore } from '../stores/importStore';
+import { isBusyPhase, isFolderSource, selectGroupName, useImportStore } from '../stores/importStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { ConflictReview } from '../components/ConflictReview';
 import { ProgressBar } from '../components/ProgressBar';
 import { PathField } from '../components/PathField';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
@@ -108,7 +111,13 @@ export function ImportPage() {
     startAnalysis,
     startImport,
     reset,
+    createGroup,
+    groupName,
+    setCreateGroup,
+    setGroupName,
   } = useImportStore();
+  const isFolder = useImportStore(isFolderSource);
+  const newGroupName = useImportStore(selectGroupName);
 
   const isBusy = isBusyPhase(phase);
   // Paths stay on screen after the import as a record of what went where
@@ -214,6 +223,8 @@ export function ImportPage() {
   const importCount = importPlan
     ? importPlan.images.length - resolutions.filter(r => r.action === 'Skip').length
     : 0;
+  // All duplicates skipped still leaves something to do: group the ones already in the archive
+  const groupOnly = importCount === 0 && newGroupName !== null && (importPlan?.conflicts_count ?? 0) > 0;
   const isFinalizing = phase === 'importing' && progress.total > 0 && progress.current >= progress.total;
   const hasConflicts = phase === 'review' && (importPlan?.conflicts_count ?? 0) > 0;
 
@@ -263,10 +274,23 @@ export function ImportPage() {
           {phase === 'review' ? (
             <>
               <ConflictReview />
+              {isFolder && (
+                <div className="flex items-center gap-3 mt-4 shrink-0">
+                  <Checkbox id="create-group" checked={createGroup} onCheckedChange={(v) => setCreateGroup(v === true)} />
+                  <Label htmlFor="create-group" className="shrink-0">{t('import.createGroup')}</Label>
+                  <Input
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    disabled={!createGroup}
+                    aria-label={t('import.groupName')}
+                    placeholder={t('import.groupName')}
+                  />
+                </div>
+              )}
               <div className="flex justify-end gap-2 mt-4 shrink-0">
                 <Button variant="outline" onClick={handleReset}>{t('common.cancel')}</Button>
-                <Button onClick={startImport} disabled={importCount === 0}>
-                  {t('import.importCount', { count: importCount })}
+                <Button onClick={startImport} disabled={importCount === 0 && !groupOnly}>
+                  {groupOnly ? t('import.createGroupOnly') : t('import.importCount', { count: importCount })}
                 </Button>
               </div>
             </>
