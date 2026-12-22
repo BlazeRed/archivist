@@ -8,6 +8,7 @@ pub mod thumbnail;
 pub mod video_meta;
 pub mod commands;
 pub mod media_server;
+pub mod similar;
 
 use std::sync::Arc;
 use state::AppState;
