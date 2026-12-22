@@ -46,7 +46,7 @@ impl ThumbnailSize {
     }
 }
 
-/// Decodes a photo the right way up: the embedded preview for RAW.
+/// Decodes a photo the right way up: the embedded preview for RAW, ffmpeg for AVIF.
 fn open_upright(path: &Path) -> Result<DynamicImage, AppError> {
     let failed = |message: String| AppError::FileRead {
         path: path.to_string_lossy().to_string(),
@@ -54,10 +54,26 @@ fn open_upright(path: &Path) -> Result<DynamicImage, AppError> {
     };
     let img = if crate::raw::is_raw(path) {
         crate::raw::embedded_jpeg(path).ok_or_else(|| failed("no embedded preview".into()))?
+    } else if is_avif(path) {
+        decode_with_ffmpeg(path).ok_or_else(|| failed("ffmpeg could not decode it".into()))?
     } else {
         image::open(path).map_err(|e| failed(e.to_string()))?
     };
     Ok(apply_exif_orientation(img, extract_orientation(path)))
+}
+
+fn is_avif(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("avif"))
+}
+
+fn decode_with_ffmpeg(path: &Path) -> Option<DynamicImage> {
+    let output = crate::ffmpeg::command()
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .output()
+        .ok()?;
+    image::load_from_memory_with_format(&output.stdout, ImageFormat::Png).ok()
 }
 
 /// Browser-viewable copy of a RAW photo's preview, for the preview card and the viewer.

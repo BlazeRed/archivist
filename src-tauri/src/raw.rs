@@ -10,12 +10,16 @@ pub fn is_raw(path: &Path) -> bool {
         .is_some_and(|e| RAW_EXTENSIONS.contains(&e.to_lowercase().as_str()))
 }
 
-/// The largest JPEG the camera stored inside a RAW file. Archivist never develops the sensor
+/// The preview the camera stored inside a RAW file. Archivist never develops the sensor
 /// data: this preview is what the user sees in thumbnails and in the viewer.
 // ponytail: scans the whole file for JPEG headers instead of walking each maker's directory
 // layout; read the TIFF directories if reading 50 MB per photo ever proves too slow.
 pub fn embedded_jpeg(path: &Path) -> Option<DynamicImage> {
-    largest_jpeg(&std::fs::read(path).ok()?)
+    let data = std::fs::read(path).ok()?;
+    // Some DNGs (Leica M8) hold only a small uncompressed picture, first in their TIFF structure.
+    // When that slot holds sensor data instead (Sigma fp), the decoder refuses it.
+    largest_jpeg(&data)
+        .or_else(|| ImageReader::with_format(Cursor::new(&data), ImageFormat::Tiff).decode().ok())
 }
 
 fn largest_jpeg(data: &[u8]) -> Option<DynamicImage> {

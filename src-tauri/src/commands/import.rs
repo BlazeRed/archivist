@@ -6,7 +6,7 @@ use crate::{exif, hasher, thumbnail, error::AppError};
 use crate::db::image::NewImage;
 use crate::raw::{is_raw, RAW_EXTENSIONS};
 
-const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "tiff", "tif", "bmp", "heic", "heif"];
+const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "tiff", "tif", "bmp", "heic", "heif", "avif"];
 const SUPPORTED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp", "mpg", "mpeg", "wmv", "vob", "flv", "mts", "m2ts"];
 
 /// Every importable extension, for the file picker: the frontend must not keep its own list.
