@@ -4,6 +4,8 @@ pub mod state;
 pub mod exif;
 pub mod ffmpeg;
 pub mod hasher;
+pub mod raw;
+pub mod sidecar;
 pub mod thumbnail;
 pub mod video_meta;
 pub mod commands;

@@ -135,9 +135,8 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
       });
       return () => { cancelled = true; };
     }
-    const url = previewImage.file_path
-      ? convertFileSrc(`${archivePath}/${previewImage.file_path}`)
-      : '';
+    // RAW photos have a viewable copy in web_path: the WebView cannot draw the file itself
+    const url = convertFileSrc(`${archivePath}/${previewImage.web_path ?? previewImage.file_path}`);
     const id = requestAnimationFrame(() => setImgSrc(url));
     return () => cancelAnimationFrame(id);
   }, [previewImage?.id, previewImage?.web_path, previewImage?.file_path, archivePath]);

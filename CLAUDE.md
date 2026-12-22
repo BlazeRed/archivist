@@ -41,6 +41,8 @@ Tauri v2 desktop app. Two runtimes communicate via `invoke()`:
 - `exif.rs` — EXIF date extraction with filesystem-date fallback
 - `hasher.rs` — SHA256 used as image primary key
 - `thumbnail.rs` — generates thumbnails at import time
+- `raw.rs` — RAW photos: largest embedded JPEG used for thumbnail and viewer copy (`web_path`)
+- `sidecar.rs` — `.xmp` files that follow their RAW photo on every copy/move
 - `state.rs` — `Arc<AppState>` shared across commands (holds DB handle + archive path)
 - `error.rs` — unified `AppError` type, serde-serialized to frontend
 
@@ -176,6 +178,7 @@ Project variants on shadcn components: `Badge` `gold` / `violet`; `Toggle`/`Togg
 6. **Never delete** without explicit user confirmation
 7. **Folder names on disk always in English** regardless of UI language (`01 - January`, not `01 - Gennaio`)
 8. **Trash is soft**: trashed rows keep `trashed_at` set; every query that lists live images must filter `trashed_at IS NULL`. Emptying the Trash folder is always the user's manual act
+9. **RAW sidecars follow the photo**: any code moving or copying a photo file calls `sidecar::move_along` / `copy_along`
 
 ## Physical Archive Layout
 

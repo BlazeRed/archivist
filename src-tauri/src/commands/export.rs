@@ -44,7 +44,12 @@ pub fn export_group(
 
             if src.exists() {
                 match copy_new(&src.to_string_lossy(), &dst) {
-                    Ok(_) => copied += 1,
+                    Ok(_) => {
+                        copied += 1;
+                        if let Err(e) = crate::sidecar::copy_along(&src, &dst) {
+                            errors.push(format!("Failed to copy the .xmp of {}: {}", image.filename, e));
+                        }
+                    }
                     Err(e) => {
                         errors.push(format!("Failed to copy {}: {}", image.filename, e));
                     }

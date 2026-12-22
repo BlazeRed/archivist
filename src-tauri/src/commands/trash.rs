@@ -115,7 +115,9 @@ fn move_image(archive_path: &str, db: &Database, img: &Image, dest_dir: &Path, t
         Ok(rel) => db.set_image_location(&img.id, &rel, &final_name, trashed_at).is_ok(),
         Err(_) => false,
     };
-    if !saved {
+    if saved {
+        crate::sidecar::move_along(&src, &dest);
+    } else {
         let _ = fs::rename(&dest, &src);
     }
     saved

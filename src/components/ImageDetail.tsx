@@ -79,7 +79,8 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
       });
       return () => { cancelled = true; };
     }
-    const url = image.file_path ? convertFileSrc(`${archivePath}/${image.file_path}`) : '';
+    // RAW photos have a viewable copy in web_path: the WebView cannot draw the file itself
+    const url = convertFileSrc(`${archivePath}/${image.web_path ?? image.file_path}`);
     const id = requestAnimationFrame(() => setImgSrc(url));
     return () => cancelAnimationFrame(id);
   }, [image.id, image.media_type, image.web_path, image.file_path, archivePath]);

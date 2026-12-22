@@ -134,6 +134,8 @@ pub fn rescan_archive(archive_path: &str, db: &Database) -> Result<RescanResult,
             } else {
                 None
             }
+        } else if crate::raw::is_raw(&final_path) {
+            thumbnail::store_raw_preview(archive_path, &disc.id, &final_path)
         } else {
             None
         };
@@ -487,6 +489,7 @@ fn relocate_if_misplaced(
     fs::create_dir_all(expected_dir).ok()?;
     let dest = unique_dest(expected_dir, filename);
     fs::rename(abs_path, &dest).ok()?;
+    crate::sidecar::move_along(abs_path, &dest);
 
     let new_rel = dest.strip_prefix(archive_root)
         .map(|p| p.to_string_lossy().to_string())

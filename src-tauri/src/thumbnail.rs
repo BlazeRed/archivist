@@ -46,16 +46,37 @@ impl ThumbnailSize {
     }
 }
 
+/// Decodes a photo the right way up: the embedded preview for RAW.
+fn open_upright(path: &Path) -> Result<DynamicImage, AppError> {
+    let failed = |message: String| AppError::FileRead {
+        path: path.to_string_lossy().to_string(),
+        message: format!("Failed to open image: {message}"),
+    };
+    let img = if crate::raw::is_raw(path) {
+        crate::raw::embedded_jpeg(path).ok_or_else(|| failed("no embedded preview".into()))?
+    } else {
+        image::open(path).map_err(|e| failed(e.to_string()))?
+    };
+    Ok(apply_exif_orientation(img, extract_orientation(path)))
+}
+
+/// Browser-viewable copy of a RAW photo's preview, for the preview card and the viewer.
+/// Returns its path relative to the archive (stored as `web_path`), or None if there is none.
+pub fn store_raw_preview(archive_path: &str, id: &str, source_path: &Path) -> Option<String> {
+    let rel = format!(".archivist/web/{id}.jpg");
+    let dest = Path::new(archive_path).join(&rel);
+    std::fs::create_dir_all(dest.parent()?).ok()?;
+    let img = open_upright(source_path).ok()?;
+    img.to_rgb8().save_with_format(&dest, ImageFormat::Jpeg).ok()?;
+    Some(rel)
+}
+
 pub fn generate_thumbnail(
     source_path: &Path,
     dest_path: &Path,
     size: &ThumbnailSize,
 ) -> Result<(), AppError> {
-    let img = image::open(source_path).map_err(|e| AppError::FileRead {
-        path: source_path.to_string_lossy().to_string(),
-        message: format!("Failed to open image: {}", e),
-    })?;
-    let img = apply_exif_orientation(img, extract_orientation(source_path));
+    let img = open_upright(source_path)?;
 
     let thumbnail = resize_image(&img, size.width, size.height);
 
@@ -136,19 +157,14 @@ pub fn generate_video_thumbnail(
 }
 
 pub fn get_image_dimensions(path: &Path) -> Result<(u32, u32), AppError> {
-    let img = image::open(path).map_err(|e| AppError::FileRead {
-        path: path.to_string_lossy().to_string(),
-        message: format!("Failed to open image: {}", e),
-    })?;
-    
-    let (width, height) = img.dimensions();
-
-    // Orientations 5-8 involve a 90/270 rotation, so on-disk width/height are
-    // swapped relative to how the image actually displays.
-    match extract_orientation(path) {
-        5..=8 => Ok((height, width)),
-        _ => Ok((width, height)),
+    // The embedded preview is often smaller than the photo: no size is better than a wrong one
+    if crate::raw::is_raw(path) {
+        return Err(AppError::FileRead {
+            path: path.to_string_lossy().to_string(),
+            message: "RAW size unknown".to_string(),
+        });
     }
+    Ok(open_upright(path)?.dimensions())
 }
 
 #[cfg(test)]

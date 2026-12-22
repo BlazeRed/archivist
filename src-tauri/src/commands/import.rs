@@ -4,18 +4,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::{exif, hasher, thumbnail, error::AppError};
 use crate::db::image::NewImage;
+use crate::raw::{is_raw, RAW_EXTENSIONS};
 
 const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "tiff", "tif", "bmp", "heic", "heif"];
 const SUPPORTED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp", "mpg", "mpeg", "wmv", "vob", "flv", "mts", "m2ts"];
 
 /// Every importable extension, for the file picker: the frontend must not keep its own list.
 pub fn supported_extensions() -> Vec<&'static str> {
-    [SUPPORTED_IMAGE_EXTENSIONS, SUPPORTED_VIDEO_EXTENSIONS].concat()
+    [SUPPORTED_IMAGE_EXTENSIONS, RAW_EXTENSIONS, SUPPORTED_VIDEO_EXTENSIONS].concat()
 }
 
 pub fn classify_media(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
-    if SUPPORTED_IMAGE_EXTENSIONS.iter().any(|e| *e == ext.as_str()) { return Some("image"); }
+    if SUPPORTED_IMAGE_EXTENSIONS.iter().any(|e| *e == ext.as_str()) || is_raw(path) { return Some("image"); }
     if SUPPORTED_VIDEO_EXTENSIONS.iter().any(|e| *e == ext.as_str()) { return Some("video"); }
     None
 }
@@ -133,6 +134,13 @@ pub fn scan_source(source_path: &str) -> Result<ScanResult, AppError> {
     } else {
         scan_directory(path, &mut result)?;
     }
+
+    // An .xmp next to its RAW photo is imported with it
+    let sidecars: HashSet<String> = result.images.iter()
+        .flat_map(|img| crate::sidecar::sidecars_of(Path::new(&img.path)))
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    result.unsupported.retain(|path| !sidecars.contains(path));
 
     result.images.sort_by(|a, b| a.filename.cmp(&b.filename));
     result.unsupported.sort();
@@ -362,7 +370,7 @@ pub fn execute_import(
     let app = app.clone();
     let archive_path_str = archive_path.to_string();
 
-    let results: Vec<Result<(NewImage, String), String>> = prepared
+    let results: Vec<Result<(NewImage, Vec<String>), String>> = prepared
         .into_par_iter()
         .map(|p| {
             let filename = p.final_filename.clone();
@@ -379,10 +387,10 @@ pub fn execute_import(
 
     for r in results {
         match r {
-            Ok((image, src)) => {
+            Ok((image, sources)) => {
                 imported += 1;
                 members.push((image.id, image.taken_at));
-                imported_sources.push(src);
+                imported_sources.extend(sources);
             }
             Err(e) => errors.push(e),
         }
@@ -537,7 +545,7 @@ fn import_one(
     p: PreparedImport,
     archive_path: &str,
     db: &crate::db::Database,
-) -> Result<(NewImage, String), String> {
+) -> Result<(NewImage, Vec<String>), String> {
     std::fs::create_dir_all(&p.dest_dir)
         .map_err(|e| format!("Failed to create directory {}: {}", p.dest_dir, e))?;
 
@@ -549,6 +557,21 @@ fn import_one(
         None => copy_new(&p.source_path, &p.dest_path),
     };
     placed.map_err(|e| format!("Failed to copy {}: {}", p.image.filename, e))?;
+
+    // Source files the archive now holds: the photo, then its sidecars
+    let mut sources = vec![p.source_path.clone()];
+    if let Some(old) = reused { crate::sidecar::move_along(old, &p.dest_path); }
+    // Edits already in the archive win over the ones in the source, which stay there
+    if crate::sidecar::sidecars_of(&p.dest_path).is_empty() || reused.is_none() {
+        match crate::sidecar::copy_along(Path::new(&p.source_path), &p.dest_path) {
+            Ok(copied) => sources.extend(copied.iter().map(|s| s.to_string_lossy().to_string())),
+            Err(e) if reused.is_none() => {
+                let _ = std::fs::remove_file(&p.dest_path);
+                return Err(format!("Failed to copy the .xmp of {}: {}", p.image.filename, e));
+            }
+            Err(e) => eprintln!("sidecar of {} not copied: {e}", p.image.filename),
+        }
+    }
 
     // Preserve original mtime so rescan yields the same date if DB is rebuilt
     if let Ok(src_meta) = std::fs::metadata(&p.source_path) {
@@ -583,6 +606,8 @@ fn import_one(
     let web_path = if p.image.media_type == "video" {
         let compat = crate::video_meta::is_web_compatible(&p.image.codec, &p.dest_path);
         if compat { Some(relative_path.clone()) } else { None }
+    } else if is_raw(&p.dest_path) {
+        crate::thumbnail::store_raw_preview(archive_path, &p.entry_id, &p.dest_path)
     } else {
         None
     };
@@ -611,12 +636,15 @@ fn import_one(
         match reused {
             Some(old) if *old != p.dest_path => { let _ = std::fs::rename(&p.dest_path, old); }
             Some(_) => {}
-            None => { let _ = std::fs::remove_file(&p.dest_path); }
+            None => {
+                for sidecar in crate::sidecar::sidecars_of(&p.dest_path) { let _ = std::fs::remove_file(sidecar); }
+                let _ = std::fs::remove_file(&p.dest_path);
+            }
         }
         return Err(format!("DB insert error for {}: {}", new_image.filename, e));
     }
 
-    Ok((new_image, p.source_path))
+    Ok((new_image, sources))
 }
 
 pub(crate) fn destination_path(archive_root: &str, taken_at: &Option<String>) -> String {
@@ -1054,6 +1082,33 @@ mod tests {
         assert!(img.trashed_at.is_none());
         assert!(img.is_favourite);
         assert_eq!(db.get_images_in_group(group).unwrap(), vec![hash]);
+    }
+
+    /// A RAW photo and its .xmp are one thing: imported together, both listed as copied, and the
+    /// .xmp is not reported among the files left behind.
+    #[test]
+    fn raw_photo_brings_its_xmp() {
+        let src = tempfile::tempdir().unwrap();
+        let archive_dir = tempfile::tempdir().unwrap();
+        let archive_path = archive_dir.path().to_str().unwrap().to_string();
+        let db = Database::new(&archive_dir.path().join(".archivist/archivist.db")).unwrap();
+        std::fs::write(src.path().join("IMG_20190703_101112.CR2"), b"not a real raw").unwrap();
+        std::fs::write(src.path().join("IMG_20190703_101112.xmp"), b"edits").unwrap();
+        std::fs::write(src.path().join("lonely.xmp"), b"edits of nothing").unwrap();
+
+        let scan = scan_source(src.path().to_str().unwrap()).unwrap();
+        assert_eq!(scan.images.len(), 1);
+        assert_eq!(scan.unsupported, vec![src.path().join("lonely.xmp").to_string_lossy().to_string()]);
+
+        let images = analyze_all(&scan.images, |_, _| {}).images;
+        let plan = create_import_plan(images, &db).unwrap();
+        let (prepared, _, _) = prepare_imports(&plan, &[], &archive_path);
+        let (_, sources) = import_one(prepared.into_iter().next().unwrap(), &archive_path, &db).unwrap();
+
+        assert_eq!(sources.len(), 2);
+        let folder = archive_dir.path().join("2019/07 - July");
+        assert!(folder.join("IMG_20190703_101112.CR2").exists());
+        assert_eq!(std::fs::read(folder.join("IMG_20190703_101112.xmp")).unwrap(), b"edits");
     }
 
     #[test]
