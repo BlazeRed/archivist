@@ -31,8 +31,8 @@ export const CHROME_BUTTON = 'pointer-events-auto bg-popover text-popover-foregr
 // Content layer of the card: swaps between skeleton and preview, fading in on each swap.
 // The card itself (frame, shadow) never moves.
 const CONTENT = 'absolute inset-0 flex flex-col gap-3 p-3 animate-in fade-in duration-200';
-// Bottom pills concentric with the card corner: inset = card radius (xl, 24) − pill radius (h-9, 18) = 6px
-const ACTION_BAR = 'pointer-events-none absolute bottom-1.5 inset-x-1.5 flex items-center justify-end gap-1.5';
+// Bottom pills follow the card's content margin (p-3), so they line up with the photo above
+const ACTION_BAR = 'pointer-events-none absolute bottom-3 inset-x-3 flex items-center justify-end gap-1.5';
 
 /** Always-visible preview column: the selected item, or a static skeleton with the same geometry. */
 export function ImagePreview() {
@@ -257,7 +257,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
 
       {/* Scrollable metadata — bottom padding keeps the last rows clear of the floating bar.
           -mx-2 px-3: reaches into the card padding (text stays put) so link rows' hover fill has 8px each side unclipped */}
-      <div className="flex-1 min-h-0 overflow-y-auto -mx-2 px-3 pb-14 scroll-inset [--scroll-inset-bottom:2.75rem]">
+      <div className="flex-1 min-h-0 overflow-y-auto -mx-2 px-3 pb-[3.875rem] scroll-inset [--scroll-inset-bottom:3.125rem]">
         <ImageMetadataView image={previewImage} groups={groups} readOnly onShowOnMap={showOnMap ? showOnMapHandler : undefined} onShowInTimeline={onShowInTimeline} />
       </div>
 
