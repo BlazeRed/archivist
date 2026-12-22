@@ -285,5 +285,22 @@
     "done_other": "{{count}} date corrette",
     "failed": "{{count}} non corrette",
     "error": "Errore: {{error}}"
+  },
+  "similar": {
+    "open": "Trova foto simili",
+    "search": "Cerca",
+    "searching": "Confronto {{current}} di {{total}}",
+    "intro": "Trova le copie della stessa foto e gli scatti fatti a pochi istanti di distanza. Scegli tu quali tenere.",
+    "none": "Nessuna foto simile trovata.",
+    "groups_one": "{{count}} gruppo",
+    "groups_other": "{{count}} gruppi",
+    "suggested": "Consigliata",
+    "keep": "Tieni",
+    "kept": "Da tenere",
+    "keepAll": "Tieni tutte",
+    "discard": "Sposta {{count}} nel cestino",
+    "more": "Mostra altri",
+    "trashNote": "Le foto scartate vanno nella cartella Trash dell'archivio, da cui puoi ripristinarle. Lo spazio su disco si libera solo quando svuoti quella cartella.",
+    "error": "Operazione non riuscita"
   }
 }

@@ -1,5 +1,6 @@
 pub mod image;
 pub mod group;
+pub mod similar;
 
 use rusqlite::{Connection, Result};
 use std::path::Path;
@@ -75,6 +76,22 @@ impl Database {
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
+            );
+
+            -- Visual fingerprint of a photo; NULL = computed, but too uniform to compare
+            CREATE TABLE IF NOT EXISTS image_fingerprints (
+                image_id TEXT PRIMARY KEY,
+                fingerprint INTEGER,
+                FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE
+            );
+
+            -- Similar pairs the user chose to keep both of; image_a < image_b
+            CREATE TABLE IF NOT EXISTS similar_kept (
+                image_a TEXT NOT NULL,
+                image_b TEXT NOT NULL,
+                PRIMARY KEY (image_a, image_b),
+                FOREIGN KEY (image_a) REFERENCES images(id) ON DELETE CASCADE,
+                FOREIGN KEY (image_b) REFERENCES images(id) ON DELETE CASCADE
             );
 
             CREATE INDEX IF NOT EXISTS idx_images_taken_at ON images(taken_at);

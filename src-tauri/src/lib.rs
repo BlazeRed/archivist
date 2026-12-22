@@ -400,6 +400,25 @@ async fn apply_date_changes(state: tauri::State<'_, Arc<AppState>>, image_ids: V
 }
 
 #[tauri::command]
+async fn find_similar(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> Result<Vec<Vec<db::image::Image>>, error::AppError> {
+    use tauri::Emitter;
+    let archive_path = require_archive_path(&state)?;
+    let db = state.db();
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::find_similar(&archive_path, &*db, |current, total| {
+            let _ = app.emit("similar_progress", serde_json::json!({ "current": current, "total": total }));
+        })
+    })
+    .await
+    .map_err(|e| error::AppError::Internal { message: e.to_string() })?
+}
+
+#[tauri::command]
+fn keep_similar(state: tauri::State<'_, Arc<AppState>>, image_ids: Vec<String>) -> Result<(), error::AppError> {
+    state.db().keep_similar(&image_ids)
+}
+
+#[tauri::command]
 fn toggle_favourite(state: tauri::State<'_, Arc<AppState>>, image_id: String, is_favourite: bool) -> Result<(), error::AppError> {
     state.db().set_image_favourite(&image_id, is_favourite)
 }
@@ -490,6 +509,8 @@ pub fn run() {
             set_image_date,
             check_dates,
             apply_date_changes,
+            find_similar,
+            keep_similar,
             get_favourite_images,
             transcode_video,
             get_media_server,

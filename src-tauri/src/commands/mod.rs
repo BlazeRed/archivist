@@ -6,6 +6,7 @@ pub mod transcode;
 pub mod locations;
 pub mod trash;
 pub mod dates;
+pub mod similar;
 
 pub use import::*;
 pub use export::*;
@@ -15,3 +16,4 @@ pub use transcode::*;
 pub use locations::*;
 pub use trash::*;
 pub use dates::*;
+pub use similar::*;

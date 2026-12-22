@@ -285,5 +285,22 @@
     "done_other": "{{count}} dates corrected",
     "failed": "{{count}} could not be corrected",
     "error": "Error: {{error}}"
+  },
+  "similar": {
+    "open": "Find similar photos",
+    "search": "Search",
+    "searching": "Comparing {{current}} of {{total}}",
+    "intro": "Finds copies of the same photo and shots taken moments apart. You choose which to keep.",
+    "none": "No similar photos found.",
+    "groups_one": "{{count}} group",
+    "groups_other": "{{count}} groups",
+    "suggested": "Suggested",
+    "keep": "Keep",
+    "kept": "Kept",
+    "keepAll": "Keep all",
+    "discard": "Move {{count}} to trash",
+    "more": "Show more",
+    "trashNote": "Discarded photos go to the Trash folder of your archive, from where you can restore them. Disk space is freed only when you empty that folder.",
+    "error": "The operation failed"
   }
 }

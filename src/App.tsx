@@ -12,6 +12,7 @@ import { ImportPage } from './pages/ImportPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { FavouritesPage } from './pages/FavouritesPage';
 import { TrashPage } from './pages/TrashPage';
+import { SimilarPage } from './pages/SimilarPage';
 import { useAppConfigStore } from './stores/appConfigStore';
 import { openArchive } from './lib/openArchive';
 import { useUIStore } from './stores/uiStore';
@@ -24,6 +25,7 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/import', element: <ImportPage /> },
   { path: '/favourites', element: <FavouritesPage /> },
   { path: '/trash', element: <TrashPage /> },
+  { path: '/similar', element: <SimilarPage /> },
 ];
 
 /** Restores the scroll offsets of a page's scrollers when its Activity is shown again:

@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { LoaderCircleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { pickAndOpenArchive } from '@/lib/openArchive';
 import { getVersion } from '@tauri-apps/api/app';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { useTimelineStore } from '../stores/timelineStore';
 import { useGroupStore } from '../stores/dataStore';
 import { useMapStore } from '../stores/mapStore';
+import { useUIStore } from '../stores/uiStore';
 import { useImportStore } from '../stores/importStore';
 import { useRescan } from '../hooks/useRescan';
 import { useRegenerateThumbnails } from '../hooks/useRegenerateThumbnails';
@@ -21,6 +23,8 @@ import { CheckDates } from '@/components/CheckDates';
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const closeSettings = useUIStore((s) => s.closeSettings);
   const { config, setConfig } = useAppConfigStore();
   const { clearImages, selectImage } = useTimelineStore();
   const clearGroups = useGroupStore((s) => s.clearGroups);
@@ -40,6 +44,11 @@ export function SettingsPage() {
   const selectArchiveFolder = async () => {
     if (isImportActive) { setShowImportWarning(true); return; }
     await pickAndOpenArchive(t('settings.selectArchiveFolder'));
+  };
+
+  const openSimilar = () => {
+    closeSettings();
+    navigate('/similar');
   };
 
   const handleCloseArchive = () => {
@@ -169,6 +178,10 @@ export function SettingsPage() {
             </div>
 
             <CheckDates disabled={isRescanning || isRegenerating || isImportActive || !config.archive_path} />
+
+            <Button onClick={openSimilar} disabled={isImportActive || !config.archive_path} variant="secondary" className="w-full">
+              {t('similar.open')}
+            </Button>
 
             <Button
               onClick={() => setShowRegenConfirm(true)}
