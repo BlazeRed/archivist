@@ -10,6 +10,7 @@
     "import": "Importa",
     "settings": "Impostazioni",
     "rescan": "Riscansiona archivio",
+    "similar": "Foto simili",
     "trash": "Cestino"
   },
   "common": {
@@ -66,6 +67,7 @@
     "newImport": "Nuovo import",
     "showInTimeline": "Vedi nella Timeline",
     "openFolder": "Apri cartella",
+    "findSimilar": "Cerca foto simili",
     "openGroup": "Apri gruppo",
     "leftBehind_one": "{{count}} file resterà fuori dall'archivio",
     "leftBehind_other": "{{count}} file resteranno fuori dall'archivio",
@@ -287,10 +289,17 @@
     "error": "Errore: {{error}}"
   },
   "similar": {
-    "open": "Trova foto simili",
-    "search": "Cerca",
-    "searching": "Confronto {{current}} di {{total}}",
-    "intro": "Trova le copie della stessa foto e gli scatti fatti a pochi istanti di distanza. Scegli tu quali tenere.",
+    "title": "Trova foto simili",
+    "intro": "Copie della stessa foto e scatti fatti a pochi istanti di distanza.",
+    "step1": "Archivist confronta le foto",
+    "step2": "Tu scegli quali tenere",
+    "step3": "Le altre vanno nel Cestino",
+    "start": "Avvia ricerca",
+    "safeNote": "La ricerca non sposta né elimina nulla.",
+    "searchAgain": "Cerca di nuovo",
+    "analysing": "Analisi {{current}} di {{total}}",
+    "comparing": "Confronto in corso…",
+    "reviewed": "Hai controllato tutti i gruppi",
     "none": "Nessuna foto simile trovata.",
     "groups_one": "{{count}} gruppo",
     "groups_other": "{{count}} gruppi",

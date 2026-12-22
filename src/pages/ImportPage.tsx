@@ -194,6 +194,11 @@ export function ImportPage() {
     navigate('/');
   };
 
+  const handleFindSimilar = () => {
+    handleReset();
+    navigate('/similar');
+  };
+
   const handleOpenGroup = (groupId: number) => {
     useGroupUIStore.getState().setPendingGroupId(groupId);
     handleReset();
@@ -312,6 +317,7 @@ export function ImportPage() {
               onOpenFolder={() => revealItemInDir(archivePath).catch(() => {})}
               onShowInTimeline={handleShowInTimeline}
               onOpenGroup={handleOpenGroup}
+              onFindSimilar={handleFindSimilar}
               onNewImport={handleReset}
             />
           ) : (
@@ -359,7 +365,7 @@ export function ImportPage() {
  *  leaving it alone keeps the files. */
 function CompleteSummary({
   result, inOpenArchive, cleanup, showErrors,
-  onToggleErrors, onDeleteSources, onOpenFolder, onShowInTimeline, onOpenGroup, onNewImport,
+  onToggleErrors, onDeleteSources, onOpenFolder, onShowInTimeline, onOpenGroup, onFindSimilar, onNewImport,
 }: {
   result: { imported: number; skipped: number; errors: string[]; imported_sources: string[]; group_id?: number | null };
   inOpenArchive: boolean;
@@ -370,6 +376,7 @@ function CompleteSummary({
   onOpenFolder: () => void;
   onShowInTimeline: () => void;
   onOpenGroup: (groupId: number) => void;
+  onFindSimilar: () => void;
   onNewImport: () => void;
 }) {
   const { t } = useTranslation();
@@ -445,8 +452,11 @@ function CompleteSummary({
         </div>
       )}
 
-      <div className="flex justify-end gap-2 mt-auto shrink-0">
+      <div className="flex flex-wrap justify-end gap-2 mt-auto shrink-0">
         <Button variant="outline" onClick={onNewImport}>{t('import.newImport')}</Button>
+        {inOpenArchive && result.imported > 0 && (
+          <Button variant="outline" onClick={onFindSimilar}>{t('import.findSimilar')}</Button>
+        )}
         {/* The group lives in the destination archive: reachable only if that one is open */}
         {inOpenArchive && result.group_id != null && (
           <Button variant="violet" onClick={() => onOpenGroup(result.group_id!)}>{t('import.openGroup')}</Button>

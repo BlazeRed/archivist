@@ -10,6 +10,7 @@
     "import": "Import",
     "settings": "Settings",
     "rescan": "Rescan archive",
+    "similar": "Similar photos",
     "trash": "Trash"
   },
   "common": {
@@ -66,6 +67,7 @@
     "newImport": "New import",
     "showInTimeline": "Show in Timeline",
     "openFolder": "Open folder",
+    "findSimilar": "Find similar photos",
     "openGroup": "Open group",
     "leftBehind_one": "{{count}} file will stay out of the archive",
     "leftBehind_other": "{{count}} files will stay out of the archive",
@@ -287,10 +289,17 @@
     "error": "Error: {{error}}"
   },
   "similar": {
-    "open": "Find similar photos",
-    "search": "Search",
-    "searching": "Comparing {{current}} of {{total}}",
-    "intro": "Finds copies of the same photo and shots taken moments apart. You choose which to keep.",
+    "title": "Find similar photos",
+    "intro": "Copies of the same photo and shots taken moments apart.",
+    "step1": "Archivist compares your photos",
+    "step2": "You choose which to keep",
+    "step3": "The others go to the Trash",
+    "start": "Start search",
+    "safeNote": "The search does not move or delete anything.",
+    "searchAgain": "Search again",
+    "analysing": "Analyzing {{current}} of {{total}}",
+    "comparing": "Comparing…",
+    "reviewed": "You have reviewed every group",
     "none": "No similar photos found.",
     "groups_one": "{{count}} group",
     "groups_other": "{{count}} groups",

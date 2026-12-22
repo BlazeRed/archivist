@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArchiveIcon, RefreshCwIcon, SettingsIcon, Trash2Icon, UploadIcon } from 'lucide-react';
+import { ArchiveIcon, ImagesIcon, RefreshCwIcon, SettingsIcon, Trash2Icon, UploadIcon } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -130,6 +130,25 @@ export function Topbar() {
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">{t('nav.rescan')}</TooltipContent>
+          </Tooltip>
+        )}
+
+        {/* Similar photos */}
+        {config.archive_path && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                onClick={() => handleNav('/similar')}
+                disabled={isImportActive}
+                aria-label={t('nav.similar')}
+                className={cn(isActive('/similar') ? 'text-primary-ink bg-primary/12 hover:bg-primary/12' : 'text-muted-foreground')}
+              >
+                <ImagesIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t('nav.similar')}</TooltipContent>
           </Tooltip>
         )}
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckIcon, LoaderCircleIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { CheckIcon, ImagesIcon, LoaderCircleIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -15,9 +15,13 @@ import { formatSize } from '../components/ImageMetadata';
 import { FloatingScroll, ThumbnailCell } from '../components/ThumbnailGrid';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import { cn } from '@/lib/utils';
 import type { Image } from '../types';
 
 const GROUPS_PER_PAGE = 50;
+
+type SearchProgress = { current: number; total: number };
 
 /** Similar photos, one card per group: the user picks which to keep, the others go to the Trash.
  *  Nothing is searched or moved without a click. */
@@ -31,18 +35,21 @@ export function SimilarPage() {
 function SimilarFinder() {
   const { t } = useTranslation();
   const [groups, setGroups] = useState<Image[][] | null>(null);
-  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<SearchProgress | null>(null);
+  // The user went through every group: not the same as finding none
+  const [reviewed, setReviewed] = useState(false);
   const [visible, setVisible] = useState(GROUPS_PER_PAGE);
   const [viewing, setViewing] = useState<Image[]>([]);
   const selectImage = useTimelineStore((s) => s.selectImage);
 
   const search = async () => {
     setProgress({ current: 0, total: 0 });
-    const unlisten = await listen<{ current: number; total: number }>('similar_progress', (e) =>
+    const unlisten = await listen<SearchProgress>('similar_progress', (e) =>
       setProgress((prev) => ({ current: Math.max(prev?.current ?? 0, e.payload.current), total: e.payload.total })));
     try {
       setGroups(await invoke<Image[][]>('find_similar'));
       setVisible(GROUPS_PER_PAGE);
+      setReviewed(false);
     } catch (e) {
       console.error('Similar search failed:', e);
       toast.error(t('similar.error'));
@@ -52,31 +59,38 @@ function SimilarFinder() {
     }
   };
 
-  const removeGroup = (group: Image[]) => setGroups((prev) => prev?.filter((g) => g !== group) ?? null);
+  const removeGroup = (group: Image[]) => {
+    setGroups((prev) => prev?.filter((g) => g !== group) ?? null);
+    setReviewed(true);
+  };
 
   const view = (group: Image[], image: Image) => {
     setViewing(group);
     selectImage(image);
   };
 
+  const hasResults = progress === null && groups !== null && groups.length > 0;
+
   return (
     <div className="relative h-screen -mt-[var(--topbar-offset)]">
       <FloatingScroll
-        toolbar={
+        toolbar={hasResults && (
           <>
-            {groups !== null && groups.length > 0 && <InfoPill>{t('similar.groups', { count: groups.length })}</InfoPill>}
-            <Button onClick={search} disabled={progress !== null} className={ROW_BUTTON}>
-              {progress !== null ? <LoaderCircleIcon className="animate-spin" /> : <SearchIcon />}
-              {progress !== null && progress.total > 0
-                ? t('similar.searching', { current: progress.current, total: progress.total })
-                : t('similar.search')}
+            <InfoPill>{t('similar.groups', { count: groups.length })}</InfoPill>
+            <Button variant="secondary" onClick={search} className={ROW_BUTTON}>
+              <SearchIcon />
+              {t('similar.searchAgain')}
             </Button>
           </>
-        }
+        )}
       >
-        {groups === null || groups.length === 0 ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-muted-foreground text-sm text-center max-w-sm">{t(groups === null ? 'similar.intro' : 'similar.none')}</p>
+        {!hasResults ? (
+          <div className="flex items-center justify-center min-h-full">
+            <SearchPanel
+              progress={progress}
+              outcome={groups === null ? null : reviewed ? 'reviewed' : 'none'}
+              onSearch={search}
+            />
           </div>
         ) : (
           <div className="space-y-4">
@@ -94,6 +108,67 @@ function SimilarFinder() {
       </FloatingScroll>
 
       <ImageDetail hideGroups navImages={viewing} />
+    </div>
+  );
+}
+
+/** Centre of the page whenever there are no groups to show: what the search does and its start
+ *  button, then its progress, then the outcome. */
+function SearchPanel({ progress, outcome, onSearch }: {
+  progress: SearchProgress | null;
+  outcome: 'none' | 'reviewed' | null;
+  onSearch: () => void;
+}) {
+  const { t } = useTranslation();
+  const searching = progress !== null;
+  // Only photos not analysed before are counted; the comparison itself reports no progress
+  const analysing = searching && progress.current < progress.total;
+
+  return (
+    <div className="squircle bg-card px-8 py-7 rounded-xl w-full max-w-md flex flex-col items-center text-center">
+      <div className="size-12 rounded-full bg-primary/12 flex items-center justify-center mb-4">
+        <ImagesIcon className="size-6 text-primary-ink" />
+      </div>
+      <h2 className="text-base font-semibold text-foreground">
+        {t(searching || outcome === null ? 'similar.title' : `similar.${outcome}`)}
+      </h2>
+
+      {searching ? (
+        <div className="mt-5 w-full">
+          {analysing ? (
+            <>
+              <Progress value={(progress.current / progress.total) * 100} aria-label={t('similar.title')} className="h-1.5 bg-primary/12" />
+              <p className="mt-3 text-sm text-muted-foreground tabular-nums">
+                {t('similar.analysing', { current: progress.current, total: progress.total })}
+              </p>
+            </>
+          ) : (
+            <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+              <LoaderCircleIcon className="animate-spin size-4 shrink-0" />
+              {t('similar.comparing')}
+            </p>
+          )}
+        </div>
+      ) : outcome !== null ? (
+        <Button variant="outline" onClick={onSearch} className="mt-5">
+          <SearchIcon />
+          {t('similar.searchAgain')}
+        </Button>
+      ) : (
+        <>
+          <p className="mt-1.5 text-sm text-balance text-muted-foreground">{t('similar.intro')}</p>
+          <ol className="my-5 list-decimal list-inside space-y-1.5 text-left text-sm text-foreground marker:text-primary-ink marker:font-semibold">
+            <li>{t('similar.step1')}</li>
+            <li>{t('similar.step2')}</li>
+            <li>{t('similar.step3')}</li>
+          </ol>
+          <Button onClick={onSearch}>
+            <SearchIcon />
+            {t('similar.start')}
+          </Button>
+          <p className="mt-3 text-xs text-muted-foreground">{t('similar.safeNote')}</p>
+        </>
+      )}
     </div>
   );
 }
@@ -144,7 +219,7 @@ function SimilarGroup({ group, onDone, onView }: { group: Image[]; onDone: () =>
       <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">
         {group.map((image) => (
           <div key={image.id} className="min-w-0">
-            <div className="relative">
+            <div className={cn('relative transition-opacity', !keep.has(image.id) && 'opacity-50 hover:opacity-100')}>
               <ThumbnailCell
                 image={image}
                 archivePath={archivePath}
