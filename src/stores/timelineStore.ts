@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 import type { Image, GroupWithCount } from '../types';
+import { takenMonth, takenYear } from '@/lib/dateKeys';
 
 export interface TimelineFilter {
   yearFrom: number | null;
@@ -53,13 +54,13 @@ export function applyClientFilter(all: Image[], filter: TimelineFilter, groupIds
   if (filter.yearFrom !== null && filter.yearTo !== null) {
     result = result.filter(img => {
       if (!img.taken_at) return false;
-      const y = new Date(img.taken_at).getFullYear();
+      const y = takenYear(img.taken_at);
       return y >= filter.yearFrom! && y <= filter.yearTo!;
     });
     if (filter.yearFrom === filter.yearTo && filter.month !== null) {
       result = result.filter(img => {
         if (!img.taken_at) return false;
-        return new Date(img.taken_at).getMonth() + 1 === filter.month;
+        return takenMonth(img.taken_at) === filter.month;
       });
     }
   }
@@ -95,7 +96,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
     try {
       const allImages = await invoke<Image[]>('get_all_images');
       const years = [...new Set(
-        allImages.filter(img => img.taken_at).map(img => new Date(img.taken_at!).getFullYear())
+        allImages.filter(img => img.taken_at).map(img => takenYear(img.taken_at!))
       )].sort((a, b) => b - a);
 
       const { filter } = get();

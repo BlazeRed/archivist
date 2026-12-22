@@ -7,7 +7,7 @@ import { trimArchivePath } from '@/lib/archivePath';
 import { makeVideoUrl, transcodeVideo, transcodeToastId, isTranscodeCancelled } from '@/lib/mediaServer';
 import { useTimelineStore } from '../stores/timelineStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
-import { ImageMetadataView, useImageGroups, formatDate } from './ImageMetadata';
+import { ImageMetadataView, useImageGroups, formatTaken } from './ImageMetadata';
 import { FavouriteButton, FolderButton, GroupsButton, MediaButton, Spinner, CHROME_BUTTON } from './ImagePreview';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -216,7 +216,7 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
             </MediaButton>
             <Badge variant="outline" className="h-9 min-w-0 max-w-[40vw] gap-2 px-4 border-0 bg-popover text-popover-foreground shadow-float text-[13px]">
               <span className="truncate font-semibold">{image.filename}</span>
-              {image.taken_at && <span className="shrink-0 text-muted-foreground">{formatDate(image.taken_at, '')}</span>}
+              {image.taken_at && <span className="shrink-0 text-muted-foreground">{formatTaken(image.taken_at, '')}</span>}
             </Badge>
           </div>
           <div className="flex shrink-0 items-center gap-2">

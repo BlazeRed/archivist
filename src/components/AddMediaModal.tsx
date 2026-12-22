@@ -11,6 +11,7 @@ import type { Image } from "../types";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
+import { takenYear } from '@/lib/dateKeys';
 
 // The floating row sits one floating inset (12px) from the top of the dialog
 const INSET_TOP = 12 + FLOATING_ROW;
@@ -55,7 +56,7 @@ export function AddMediaModal({ groupId, groupName, onClose, onAdded }: Props) {
   }, []);
 
   const availableYears = useMemo(
-    () => [...new Set(allImages.filter((img) => img.taken_at).map((img) => new Date(img.taken_at!).getFullYear()))].sort((a, b) => b - a),
+    () => [...new Set(allImages.filter((img) => img.taken_at).map((img) => takenYear(img.taken_at!)))].sort((a, b) => b - a),
     [allImages],
   );
 

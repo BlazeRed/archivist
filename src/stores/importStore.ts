@@ -1,8 +1,6 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { toast } from 'sonner';
-import i18n from '@/i18n';
 import { useUIStore } from './uiStore';
 
 export interface ScannedImage {
@@ -51,6 +49,13 @@ export interface ImportResult {
   group_id?: number | null;
 }
 
+/** Backend `ScanResult`: what the source holds, including what will not be imported (paths). */
+interface ScanResult {
+  images: ScannedImage[];
+  unsupported: string[];
+  unreadable: string[];
+}
+
 export type ImportPhase = 'idle' | 'scanning' | 'analyzing' | 'thumbnailing' | 'review' | 'importing' | 'complete' | 'error';
 
 /** Phases that lock source/destination: changing them mid-run would mix results. */
@@ -70,6 +75,9 @@ interface ImportState {
   sourcePath: string;
   archivePath: string;
   scannedImages: ScannedImage[];
+  /** Paths left out of the import: format not supported, or could not be read */
+  unsupported: string[];
+  unreadable: string[];
   analyzedImages: AnalyzedImage[];
   importPlan: ImportPlan | null;
   resolutions: ImportResolution[];
@@ -97,6 +105,8 @@ export const useImportStore = create<ImportState>((set, get) => ({
   sourcePath: '',
   archivePath: '',
   scannedImages: [],
+  unsupported: [],
+  unreadable: [],
   analyzedImages: [],
   importPlan: null,
   resolutions: [],
@@ -138,19 +148,20 @@ export const useImportStore = create<ImportState>((set, get) => ({
 
     set({ phase: 'scanning', error: null });
 
-    let scannedImages: ScannedImage[];
+    let scan: ScanResult;
     try {
-      scannedImages = await invoke<ScannedImage[]>('scan_source', { sourcePath });
+      scan = await invoke<ScanResult>('scan_source', { sourcePath });
     } catch (e) {
       set({ error: String(e), phase: 'error' });
       return;
     }
+    const { images: scannedImages, unsupported, unreadable } = scan;
     if (scannedImages.length === 0) {
-      set({ ...EMPTY_ANALYSIS, importPlan: { images: [], total_size: 0, conflicts_count: 0 }, phase: 'review' });
+      set({ ...EMPTY_ANALYSIS, unsupported, unreadable, importPlan: { images: [], total_size: 0, conflicts_count: 0 }, phase: 'review' });
       return;
     }
 
-    set({ scannedImages, phase: 'analyzing', progress: { current: 0, total: scannedImages.length, currentFile: '' } });
+    set({ scannedImages, unsupported, unreadable, phase: 'analyzing', progress: { current: 0, total: scannedImages.length, currentFile: '' } });
 
     const unlisten = await listen<{ current: number; total: number; filename: string }>(
       'analyze_progress',
@@ -167,7 +178,7 @@ export const useImportStore = create<ImportState>((set, get) => ({
       const { images: analyzed, failed } = await invoke<{ images: AnalyzedImage[]; failed: string[] }>(
         'analyze_images', { scanned: scannedImages },
       );
-      if (failed.length > 0) warnUnreadable(failed);
+      if (failed.length > 0) set({ unreadable: [...unreadable, ...failed] });
       await planAndThumbnail(analyzed, archivePath, set, get);
     } catch (e) {
       set({ error: String(e), phase: 'error' });
@@ -241,6 +252,8 @@ export const useImportStore = create<ImportState>((set, get) => ({
 const EMPTY_ANALYSIS = {
   phase: 'idle' as ImportPhase,
   scannedImages: [],
+  unsupported: [],
+  unreadable: [],
   analyzedImages: [],
   importPlan: null,
   resolutions: [],
@@ -255,16 +268,6 @@ function discardUnimportedThumbnails(analyzed: AnalyzedImage[], archivePath: str
     hashes: analyzed.map(img => img.hash),
     archivePath,
   }).catch(() => {});
-}
-
-/** Files the analysis could not read are left out of the import: say which, not just how many. */
-function warnUnreadable(paths: string[]) {
-  console.error('Unreadable files:', paths);
-  const names = paths.slice(0, 5).map((p) => p.split(/[\\/]/).pop()).join(', ');
-  toast.warning(i18n.t('import.unreadable', { count: paths.length }), {
-    description: paths.length > 5 ? `${names}…` : names,
-    duration: 10000,
-  });
 }
 
 type SetState = (partial: Partial<ImportState>) => void;

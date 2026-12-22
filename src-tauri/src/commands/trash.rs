@@ -54,16 +54,22 @@ pub fn restore_images(archive_path: &str, ids: &[String], db: &Database) -> Resu
 
 /// Sets a user-chosen date (`date_source = 'manual'`, which rescan never overwrites) and
 /// moves a live file into the folder the new date maps to. Trashed files stay in Trash:
-/// restore already files them by date. The date is undone if the move fails.
+/// restore already files them by date.
 pub fn set_image_date(archive_path: &str, id: &str, taken_at: &str, db: &Database) -> Result<Image, AppError> {
     let taken_at = chrono::DateTime::parse_from_rfc3339(taken_at)
         .map_err(|e| AppError::Internal { message: format!("invalid date {taken_at}: {e}") })?
         .to_rfc3339();
+    change_date(archive_path, id, &taken_at, "manual", db)
+}
+
+/// Writes date and source, then moves a live file into the folder the date maps to.
+/// The date is undone if the move fails.
+pub(crate) fn change_date(archive_path: &str, id: &str, taken_at: &str, source: &str, db: &Database) -> Result<Image, AppError> {
     let img = db.get_image(id)?.ok_or_else(|| AppError::ImageNotFound { id: id.to_string() })?;
 
-    db.set_image_date(id, Some(&taken_at), Some("manual"))?;
+    db.set_image_date(id, Some(taken_at), Some(source))?;
 
-    let dest_dir = destination_path(archive_path, &Some(taken_at.clone()));
+    let dest_dir = destination_path(archive_path, &Some(taken_at.to_string()));
     let current_dir = Path::new(archive_path).join(&img.file_path).parent().map(Path::to_path_buf);
     let needs_move = img.trashed_at.is_none() && current_dir.as_deref() != Some(Path::new(&dest_dir));
     if needs_move && !(create_dir(Path::new(&dest_dir)).is_ok() && move_image(archive_path, db, &img, Path::new(&dest_dir), None)) {

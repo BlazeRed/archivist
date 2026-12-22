@@ -1,7 +1,16 @@
+/** Photo dates are the camera's wall-clock time labelled UTC. Always read them with the UTC getters: the
+ *  local ones move evening shots to the next day, month or year. */
+export function takenYear(taken_at: string): number {
+  return new Date(taken_at).getUTCFullYear();
+}
+
+export function takenMonth(taken_at: string): number {
+  return new Date(taken_at).getUTCMonth() + 1;
+}
+
 export function yearMonthKey(taken_at: string | null | undefined): string {
   if (!taken_at) return '__nodate__';
-  const d = new Date(taken_at);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return `${takenYear(taken_at)}-${String(takenMonth(taken_at)).padStart(2, '0')}`;
 }
 
 export function parseYearMonth(key: string): { year: number; month: number } | null {

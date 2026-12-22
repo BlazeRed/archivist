@@ -106,7 +106,12 @@ fn set_group_cover(state: tauri::State<'_, Arc<AppState>>, group_id: i64, image_
 }
 
 #[tauri::command]
-async fn scan_source(source_path: String) -> Result<Vec<commands::ScannedImage>, error::AppError> {
+fn supported_extensions() -> Vec<&'static str> {
+    commands::supported_extensions()
+}
+
+#[tauri::command]
+async fn scan_source(source_path: String) -> Result<commands::ScanResult, error::AppError> {
     tauri::async_runtime::spawn_blocking(move || commands::scan_source(&source_path))
         .await
         .map_err(|e| error::AppError::Internal { message: e.to_string() })?
@@ -371,6 +376,29 @@ async fn set_image_date(state: tauri::State<'_, Arc<AppState>>, image_id: String
 }
 
 #[tauri::command]
+async fn check_dates(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> Result<Vec<commands::DateChange>, error::AppError> {
+    use tauri::Emitter;
+    let archive_path = require_archive_path(&state)?;
+    let db = state.db();
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::check_dates(&archive_path, &*db, |current, total| {
+            let _ = app.emit("check_dates_progress", serde_json::json!({ "current": current, "total": total }));
+        })
+    })
+    .await
+    .map_err(|e| error::AppError::Internal { message: e.to_string() })?
+}
+
+#[tauri::command]
+async fn apply_date_changes(state: tauri::State<'_, Arc<AppState>>, image_ids: Vec<String>) -> Result<commands::ApplyDatesResult, error::AppError> {
+    let archive_path = require_archive_path(&state)?;
+    let db = state.db();
+    tauri::async_runtime::spawn_blocking(move || commands::apply_date_changes(&archive_path, &image_ids, &*db))
+        .await
+        .map_err(|e| error::AppError::Internal { message: e.to_string() })?
+}
+
+#[tauri::command]
 fn toggle_favourite(state: tauri::State<'_, Arc<AppState>>, image_id: String, is_favourite: bool) -> Result<(), error::AppError> {
     state.db().set_image_favourite(&image_id, is_favourite)
 }
@@ -441,6 +469,7 @@ pub fn run() {
             get_groups_for_image,
             update_group,
             set_group_cover,
+            supported_extensions,
             scan_source,
             analyze_images,
             create_import_plan,
@@ -458,6 +487,8 @@ pub fn run() {
             path_exists,
             toggle_favourite,
             set_image_date,
+            check_dates,
+            apply_date_changes,
             get_favourite_images,
             transcode_video,
             get_media_server,

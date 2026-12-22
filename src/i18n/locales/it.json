@@ -28,7 +28,6 @@
     "dateFromFilename": "Data dal nome del file"
   },
   "import": {
-    "unreadable": "{{count}} file non leggibili: non verranno importati",
     "selectDestination": "Seleziona cartella archivio",
     "analyzing": "Analizzo i media...",
     "analyzingProgress": "Analizzo {{current}} di {{total}}",
@@ -67,7 +66,14 @@
     "newImport": "Nuovo import",
     "showInTimeline": "Vedi nella Timeline",
     "openFolder": "Apri cartella",
-    "openGroup": "Apri gruppo"
+    "openGroup": "Apri gruppo",
+    "leftBehind_one": "{{count}} file resterà fuori dall'archivio",
+    "leftBehind_other": "{{count}} file resteranno fuori dall'archivio",
+    "leftUnsupported": "Formato non supportato: {{list}}",
+    "leftUnreadable": "Non leggibili: {{count}}",
+    "showList": "Mostra elenco",
+    "guessedDates_one": "{{count}} elemento ha solo la data del file, che potrebbe essere sbagliata.",
+    "guessedDates_other": "{{count}} elementi hanno solo la data del file, che potrebbe essere sbagliata."
   },
   "timeline": {
     "noMedia": "Nessun elemento nell'archivio",
@@ -218,6 +224,7 @@
     "duration": "Durata",
     "location": "Posizione",
     "editDate": "Modifica data",
+    "time": "Ora",
     "dateManual": "Impostata a mano",
     "dateSaveError": "Impossibile modificare la data"
   },
@@ -265,5 +272,18 @@
     "openFolderError": "Impossibile aprire la cartella Trash",
     "summary": "{{count}} elementi · {{size}}",
     "empty": "Il cestino è vuoto. Archivist non cancella mai i file: per liberare spazio, eliminali a mano dalla cartella Trash del tuo archivio."
+  },
+  "dates": {
+    "check": "Controlla le date",
+    "checkDesc": "Rilegge le date dai file e mostra quelle che sembrano sbagliate. Non cambia nulla finché non confermi.",
+    "allRight": "Tutte le date sono corrette",
+    "title_one": "{{count}} data da correggere",
+    "title_other": "{{count}} date da correggere",
+    "body": "Le date impostate a mano non vengono mai toccate. File che cambiano cartella: {{count}}.",
+    "apply": "Correggi {{count}}",
+    "done_one": "{{count}} data corretta",
+    "done_other": "{{count}} date corrette",
+    "failed": "{{count}} non corrette",
+    "error": "Errore: {{error}}"
   }
 }

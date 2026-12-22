@@ -14,6 +14,7 @@ import { isBusyPhase, isFolderSource, selectGroupName, useImportStore } from '..
 import { useGroupUIStore } from '../stores/groupUIStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { ConflictReview } from '../components/ConflictReview';
+import { LeftBehind } from '../components/LeftBehind';
 import { ProgressBar } from '../components/ProgressBar';
 import { PathField } from '../components/PathField';
 import { Button } from '@/components/ui/button';
@@ -140,10 +141,8 @@ export function ImportPage() {
   };
 
   const handleSelectSourceFile = async () => {
-    const sel = await open({
-      multiple: false,
-      filters: [{ name: 'Media', extensions: ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'tiff', 'tif', 'bmp', 'gif', 'mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', '3gp'] }],
-    });
+    const extensions = await invoke<string[]>('supported_extensions');
+    const sel = await open({ multiple: false, filters: [{ name: 'Media', extensions }] });
     if (sel) setSourcePath(sel as string);
   };
 
@@ -280,6 +279,7 @@ export function ImportPage() {
         )}>
           {phase === 'review' ? (
             <>
+              <LeftBehind />
               <ConflictReview />
               {isFolder && (
                 <div className="flex items-center gap-3 mt-4 shrink-0">
@@ -374,6 +374,10 @@ function CompleteSummary({
 }) {
   const { t } = useTranslation();
   const errorCount = result.errors.length;
+  const guessedDates = useImportStore((s) => {
+    const imported = new Set(result.imported_sources);
+    return s.analyzedImages.filter((img) => img.date_source === 'mtime' && imported.has(img.path)).length;
+  });
   const canCleanup = errorCount === 0 && result.imported > 0 && (result.imported_sources?.length ?? 0) > 0;
 
   return (
@@ -408,6 +412,12 @@ function CompleteSummary({
       {!inOpenArchive && (
         <p className="mb-4 text-sm text-warning-ink shrink-0">{t('import.otherArchiveNote')}</p>
       )}
+
+      {guessedDates > 0 && (
+        <p className="mb-4 text-sm text-warning-ink shrink-0">{t('import.guessedDates', { count: guessedDates })}</p>
+      )}
+
+      <LeftBehind />
 
       {canCleanup && (
         <div className="mb-5 px-4 py-3 bg-muted rounded-lg border border-border flex items-center gap-3 shrink-0">

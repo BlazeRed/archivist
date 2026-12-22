@@ -93,7 +93,8 @@ All registered in `lib.rs` via `tauri::generate_handler![]`:
 | `remove_image_from_group(image_id, group_id)` | Remove image from group |
 | `get_images_in_group(group_id)` → `Vec<String>` | Image IDs in group |
 | `get_groups_for_image(image_id)` → `Vec<i64>` | Group IDs for image |
-| `scan_source(source_path)` | Scan folder for importable images |
+| `scan_source(source_path)` → `ScanResult` | Scan folder: importable `images`, plus paths left out (`unsupported`, `unreadable`), shown by `LeftBehind.tsx` before and after the import |
+| `supported_extensions()` | Every importable extension, for the file picker (single list in `import.rs`) |
 | `create_import_plan(images)` | Build plan with conflict detection |
 | `execute_import(plan, resolutions, archive_path, group_name?)` | Run import; `group_name` also groups the imported and skipped-duplicate items (`ImportResult.group_id`) |
 | `export_group(group_id, dest_path)` | Copy group images to folder |
@@ -108,7 +109,9 @@ All registered in `lib.rs` via `tauri::generate_handler![]`:
 | `restore_images(image_ids)` → `{moved, failed}` | Move back to the folder `destination_path(taken_at)` maps to, clear `trashed_at` |
 | `get_trashed_images()` | Trashed items; rows whose file the user deleted by hand are dropped (with thumbnail) |
 | `get_trash_count()` | Trashed item count (topbar dot) |
-| `set_image_date(image_id, taken_at)` → `Image` | User-set date (`date_source = 'manual'`, skipped by rescan's EXIF repair); live file moves to its new `YYYY/MM` folder (date undone if the move fails), trashed file stays in Trash. Edited from the pencil on the "Date taken" row (`DateRow` in `ImageMetadata.tsx`), everywhere metadata shows; `timelineStore.replaceImage` swaps the row in |
+| `set_image_date(image_id, taken_at)` → `Image` | User-set date (`date_source = 'manual'`, skipped by rescan's EXIF repair); live file moves to its new `YYYY/MM` folder (date undone if the move fails), trashed file stays in Trash. Edited from the pencil on the "Date taken" row (`DateRow` → `DateEditor` popover in `ImageMetadata.tsx`: shadcn `Calendar` + time + Save; no native `datetime-local`, its Linux picker has no time), everywhere metadata shows; `timelineStore.replaceImage` swaps the row in |
+| `check_dates()` → `DateChange[]` | Dates the current rules would write differently. Read-only; skips manual, trashed and mtime-only items |
+| `apply_date_changes(image_ids)` → `{changed, failed}` | Applies the confirmed ones, re-reading each date from the file; same safe move as `set_image_date` |
 | `set_favourite_bulk(image_ids, is_favourite)` | Favourite/unfavourite many in one transaction |
 | `add_images_to_group_bulk(image_ids, group_id)` | Add many to a group in one transaction |
 

@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ProgressBar } from '@/components/ProgressBar';
 import { PathField } from '@/components/PathField';
+import { CheckDates } from '@/components/CheckDates';
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
@@ -166,6 +167,8 @@ export function SettingsPage() {
               </Button>
               <p className="mt-1 text-[11px] text-muted-foreground">{t('settings.rescanArchiveDesc')}</p>
             </div>
+
+            <CheckDates disabled={isRescanning || isRegenerating || isImportActive || !config.archive_path} />
 
             <Button
               onClick={() => setShowRegenConfirm(true)}

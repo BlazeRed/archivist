@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react';
-import { CalendarIcon, CheckIcon, FolderIcon, MapPinIcon, PencilIcon, XIcon, type LucideIcon } from 'lucide-react';
+import { CalendarIcon, FolderIcon, MapPinIcon, PencilIcon, XIcon, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { enUS, it as itLocale } from 'react-day-picker/locale';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
@@ -11,7 +12,10 @@ import type { Image, GroupWithCount } from '../types';
 import { formatDuration } from '@/lib/formatDuration';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -20,6 +24,16 @@ export function formatDate(dateStr: string | null, fallback: string) {
   if (!dateStr) return fallback;
   return new Date(dateStr).toLocaleDateString(undefined, {
     year: 'numeric', month: 'long', day: 'numeric',
+  });
+}
+
+/** `taken_at` as shown to the user. It is the camera's wall-clock time labelled UTC (`formatDate` is for
+ *  real instants like `imported_at`). */
+export function formatTaken(takenAt: string | null, fallback: string, withTime = false) {
+  if (!takenAt) return fallback;
+  return new Date(takenAt).toLocaleString(undefined, {
+    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+    ...(withTime && { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
   });
 }
 
@@ -175,63 +189,12 @@ function LinkRow({ label, onClick, tooltip, icon: Icon, valueClassName, hoverCla
   );
 }
 
-/** "Date taken" row with an edit pencil: files without EXIF often carry a wrong date (mtime) or none.
- *  Dates are stored as camera wall-clock time tagged UTC (like EXIF), so the input edits that clock as-is. */
+/** "Date taken" row with an edit pencil: files without EXIF often carry a wrong date (mtime) or none. */
 function DateRow({ image, onShowInTimeline }: { image: Image; onShowInTimeline?: () => void }) {
   const { t } = useTranslation();
-  const replaceImage = useTimelineStore((s) => s.replaceImage);
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState('');
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => setEditing(false), [image.id]);
-
-  const startEdit = () => {
-    setValue(image.taken_at?.slice(0, 16) ?? ''); // "2024-03-10T12:00:00+00:00" → datetime-local "2024-03-10T12:00"
-    setEditing(true);
-  };
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!value) return;
-    setSaving(true);
-    try {
-      const takenAt = `${value.length === 16 ? `${value}:00` : value}+00:00`;
-      await replaceImage(await invoke<Image>('set_image_date', { imageId: image.id, takenAt }));
-      setEditing(false);
-    } catch (err) {
-      console.error('Failed to set date:', err);
-      toast.error(t('detail.dateSaveError'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (editing) {
-    return (
-      <form onSubmit={save}>
-        <p className="text-[11px] text-muted-foreground mb-0.5">{t('detail.dateTaken')}</p>
-        <div className="flex items-center gap-1">
-          <Input
-            type="datetime-local"
-            required
-            autoFocus
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            // Esc cancels the edit only: the viewer/map/preview leave defaultPrevented keys alone
-            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setEditing(false); } }}
-            className="h-8 flex-1 tabular-nums"
-          />
-          <Button type="submit" size="icon-sm" disabled={saving || !value} aria-label={t('common.save')}>
-            <CheckIcon />
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditing(false)} aria-label={t('common.cancel')}>
-            <XIcon />
-          </Button>
-        </div>
-      </form>
-    );
-  }
 
   return (
     <div className="relative">
@@ -244,7 +207,7 @@ function DateRow({ image, onShowInTimeline }: { image: Image; onShowInTimeline?:
         hoverClassName="hover:bg-primary/12"
       >
         {image.taken_at
-          ? formatDate(image.taken_at, t('detail.noDate'))
+          ? formatTaken(image.taken_at, t('detail.noDate'), !image.taken_at.includes('T00:00:00')) // midnight = time unknown
           : <span className="text-muted-foreground">{t('detail.noDate')}</span>
         }
         {image.taken_at && image.date_source === 'filename' && (
@@ -264,15 +227,94 @@ function DateRow({ image, onShowInTimeline }: { image: Image; onShowInTimeline?:
         )}
       </LinkRow>
       {/* Sibling, not inside LinkRow: that row is itself a button on the map */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" onClick={startEdit} aria-label={t('detail.editDate')} className="absolute -top-1 right-0 text-muted-foreground">
-            <PencilIcon />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">{t('detail.editDate')}</TooltipContent>
-      </Tooltip>
+      <Popover open={editing} onOpenChange={setEditing}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon-xs" aria-label={t('detail.editDate')} className="absolute -top-1 right-0 text-muted-foreground">
+                <PencilIcon />
+              </Button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t('detail.editDate')}</TooltipContent>
+        </Tooltip>
+        <PopoverContent align="end" collisionPadding={12} className="w-auto" aria-label={t('detail.editDate')}>
+          <DateEditor image={image} onClose={() => setEditing(false)} />
+        </PopoverContent>
+      </Popover>
     </div>
+  );
+}
+
+const TIME_24H = /^([01]?\d|2[0-3]):[0-5]\d$/;
+
+/** Next value of the "HH:MM" field while typing: "1830" → "18:30", "9" → "09". Anything else is refused. */
+function typeTime(input: string, current: string) {
+  if (/^[3-9]$/.test(input)) return `0${input}`;
+  const next = input.replace(/^(\d{2})(\d{1,2})$/, '$1:$2');
+  return /^\d{0,2}(:\d{0,2})?$/.test(next) ? next : current;
+}
+
+/** Calendar + time + Save. Not `<input type="datetime-local">`: on Linux its native picker has no time and covers
+ *  the confirm button. Time is a text field: `type="time"` follows the system's AM/PM. Dates are camera wall-clock time tagged UTC, so the strings are edited as they are. */
+function DateEditor({ image, onClose }: { image: Image; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const replaceImage = useTimelineStore((s) => s.replaceImage);
+  const [day, setDay] = useState(image.taken_at?.slice(0, 10) ?? ''); // "2024-03-10T12:00:00+00:00" → "2024-03-10"
+  const [time, setTime] = useState(image.taken_at?.slice(11, 16) ?? '00:00');
+  const [saving, setSaving] = useState(false);
+  const selected = day ? new Date(`${day}T00:00:00`) : undefined; // the calendar works on local dates
+
+  const valid = !!day && TIME_24H.test(time);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    setSaving(true);
+    try {
+      await replaceImage(await invoke<Image>('set_image_date', { imageId: image.id, takenAt: `${day}T${time.padStart(5, '0')}:00+00:00` }));
+      onClose();
+    } catch (err) {
+      console.error('Failed to set date:', err);
+      toast.error(t('detail.dateSaveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="flex flex-col gap-3">
+      <Calendar
+        mode="single"
+        required
+        selected={selected}
+        onSelect={(d) => setDay(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)}
+        defaultMonth={selected}
+        captionLayout="dropdown"
+        startMonth={new Date(1900, 0)}
+        reverseYears
+        fixedWeeks // same height every month: the arrows stay under the pointer
+        locale={i18n.language.startsWith('it') ? itLocale : enUS}
+        className="p-0 [--cell-size:--spacing(8)]"
+      />
+      <Label className="justify-between">
+        {t('detail.time')}
+        <Input
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="00:00"
+          value={time}
+          onChange={(e) => setTime(typeTime(e.target.value, time))}
+          onClick={(e) => e.currentTarget.select()} // typing replaces the whole time
+          aria-invalid={time.length === 5 && !TIME_24H.test(time)}
+          className="h-8 w-20 text-center tabular-nums"
+        />
+      </Label>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button type="submit" size="sm" disabled={saving || !valid}>{t('common.save')}</Button>
+      </div>
+    </form>
   );
 }
 

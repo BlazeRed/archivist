@@ -105,28 +105,8 @@ pub fn rescan_archive(archive_path: &str, db: &Database) -> Result<RescanResult,
 
     for disc in discovered {
         let has_exif = disc.exif_result.has_exif();
-        // For videos: prefer atom creation_time over mtime (but keep exif/filename if present)
-        let (taken_at, date_source) = if disc.media_type == "video" {
-            let exif_src = disc.exif_result.date_source_label();
-            match exif_src {
-                Some("exif") | Some("filename") => (
-                    disc.exif_result.datetime().map(|dt| dt.to_rfc3339()),
-                    exif_src.map(|s| s.to_string()),
-                ),
-                _ => {
-                    if let Some(ct) = disc.video_creation_time {
-                        (Some(ct.to_rfc3339()), Some("atom".to_string()))
-                    } else {
-                        (
-                            disc.exif_result.datetime().map(|dt| dt.to_rfc3339()),
-                            exif_src.map(|s| s.to_string()),
-                        )
-                    }
-                }
-            }
-        } else {
-            (disc.exif_result.datetime().map(|dt| dt.to_rfc3339()), disc.exif_result.date_source_label().map(|s| s.to_string()))
-        };
+        // `video_creation_time` is None for photos
+        let (taken_at, date_source) = exif::resolve_date(&disc.exif_result, disc.video_creation_time);
 
         let (final_path, rel_path) = if let Some((new_abs, new_rel)) =
             relocate_if_misplaced(archive_path, &disc.original_path, &taken_at, &disc.filename)

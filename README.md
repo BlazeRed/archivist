@@ -45,6 +45,15 @@ Archivist is a desktop media archive organizer that imports, indexes, and browse
   </tr>
 </table>
 
+## What Archivist is (and isn't)
+
+**Archivist turns scattered photos and videos into an organized archive, in the folder you choose.** The archive is the product: ordinary files in ordinary folders that belong to you and stay readable without Archivist.
+
+- **Not a photo hub** — no server, no device sync, no automatic phone backup. You decide what goes in, and when.
+- **Not a gallery first** — the timeline, map, groups, and favourites are there to help you navigate and check your archive.
+
+If you want an always-on service that collects photos from all your devices, a photo server such as [Immich](https://immich.app) is a better fit. The two can also work together: a photo server can read the folders Archivist creates.
+
 ## Why Archivist?
 
 - **100% local** — all data stays on your machine, zero telemetry, works fully offline

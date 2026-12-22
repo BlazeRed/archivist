@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use chrono::{DateTime, Utc, TimeZone};
+use chrono::{DateTime, Local, Utc, TimeZone};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ExifResult {
@@ -36,23 +36,14 @@ impl ExifResult {
 }
 
 pub fn extract_date(path: &Path) -> ExifResult {
-    if let Ok(exif) = nom_exif::read_exif(path) {
-        let tags = [
-            nom_exif::ExifTag::DateTimeOriginal,
-            nom_exif::ExifTag::CreateDate,
-            nom_exif::ExifTag::ModifyDate,
-        ];
-        for tag in tags {
-            if let Some(val) = exif.get(tag) {
-                if let Some(exif_dt) = val.as_datetime() {
-                    let dt = Utc.from_utc_datetime(&exif_dt.into_naive());
-                    return ExifResult::FromExif(dt);
-                }
-            }
-        }
-    }
+    use nom_exif::ExifTag::{CreateDate, DateTimeOriginal, ModifyDate};
 
-    if let Some(dt) = try_png_ttext_exif(path) {
+    let exifs: Vec<nom_exif::Exif> = [nom_exif::read_exif(path).ok(), png_text_exif(path)]
+        .into_iter()
+        .flatten()
+        .collect();
+
+    if let Some(dt) = first_exif_date(&exifs, &[DateTimeOriginal, CreateDate]) {
         return ExifResult::FromExif(dt);
     }
 
@@ -64,7 +55,35 @@ pub fn extract_date(path: &Path) -> ExifResult {
         return ExifResult::FromFilename(dt);
     }
 
+    // Can be the date of a later edit, so it only beats the file's own date
+    if let Some(dt) = first_exif_date(&exifs, &[ModifyDate]) {
+        return ExifResult::FromExif(dt);
+    }
+
     mtime_fallback(path)
+}
+
+/// First of `tags` holding a date, as the camera's wall-clock time (labelled UTC).
+fn first_exif_date(exifs: &[nom_exif::Exif], tags: &[nom_exif::ExifTag]) -> Option<DateTime<Utc>> {
+    exifs.iter().find_map(|exif| {
+        tags.iter().find_map(|tag| {
+            let dt = exif.get(*tag)?.as_datetime()?;
+            Some(Utc.from_utc_datetime(&dt.into_naive()))
+        })
+    })
+}
+
+/// Date and `date_source` label to store for a file. For videos, `video_creation` (the date
+/// inside the container) beats the file's own date but not EXIF or the filename.
+/// Pass `None` for photos. Import and rescan must both use this, so they never disagree.
+pub fn resolve_date(result: &ExifResult, video_creation: Option<DateTime<Utc>>) -> (Option<String>, Option<String>) {
+    let label = result.date_source_label();
+    if !matches!(label, Some("exif") | Some("filename")) {
+        if let Some(dt) = video_creation {
+            return (Some(dt.to_rfc3339()), Some("atom".to_string()));
+        }
+    }
+    (result.datetime().map(|dt| dt.to_rfc3339()), label.map(str::to_string))
 }
 
 fn try_filename_date(path: &Path) -> Option<DateTime<Utc>> {
@@ -139,7 +158,7 @@ fn try_filename_date(path: &Path) -> Option<DateTime<Utc>> {
     None
 }
 
-fn try_png_ttext_exif(path: &Path) -> Option<DateTime<Utc>> {
+fn png_text_exif(path: &Path) -> Option<nom_exif::Exif> {
     use std::io::Read;
     let ext = path.extension()?.to_str()?.to_lowercase();
     if ext != "png" { return None; }
@@ -159,8 +178,8 @@ fn try_png_ttext_exif(path: &Path) -> Option<DateTime<Utc>> {
             b"IDAT" | b"IEND" => break,
             b"tEXt" => {
                 if pos + 8 + length <= data.len() {
-                    if let Some(dt) = try_parse_png_exif_chunk(&data[pos+8..pos+8+length]) {
-                        return Some(dt);
+                    if let Some(exif) = parse_png_exif_chunk(&data[pos+8..pos+8+length]) {
+                        return Some(exif);
                     }
                 }
             }
@@ -171,7 +190,7 @@ fn try_png_ttext_exif(path: &Path) -> Option<DateTime<Utc>> {
     None
 }
 
-fn try_parse_png_exif_chunk(chunk: &[u8]) -> Option<DateTime<Utc>> {
+fn parse_png_exif_chunk(chunk: &[u8]) -> Option<nom_exif::Exif> {
     let nul = chunk.iter().position(|&b| b == 0)?;
     let key = &chunk[..nul];
     if key != b"Raw profile type exif" && key != b"Raw profile type APP1" { return None; }
@@ -190,15 +209,7 @@ fn try_parse_png_exif_chunk(chunk: &[u8]) -> Option<DateTime<Utc>> {
     if tiff.starts_with(b"Exif\0\0") { tiff.drain(0..6); }
 
     #[allow(deprecated)]
-    let exif = nom_exif::read_exif_from_bytes(tiff).ok()?;
-    for tag in [nom_exif::ExifTag::DateTimeOriginal, nom_exif::ExifTag::CreateDate, nom_exif::ExifTag::ModifyDate] {
-        if let Some(val) = exif.get(tag) {
-            if let Some(dt) = val.as_datetime() {
-                return Some(Utc.from_utc_datetime(&dt.into_naive()));
-            }
-        }
-    }
-    None
+    nom_exif::read_exif_from_bytes(tiff).ok()
 }
 
 fn try_xmp_date(path: &Path) -> Option<DateTime<Utc>> {
@@ -254,13 +265,14 @@ fn xmp_field_date(xmp: &str, field: &str) -> Option<DateTime<Utc>> {
 fn parse_iso8601(s: &str) -> Option<DateTime<Utc>> {
     use chrono::{NaiveDate, NaiveDateTime};
     let s = s.trim();
-    if let Ok(dt) = DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%:z") {
-        return Some(dt.with_timezone(&Utc));
+    // The offset is dropped, not applied: dates are stored as the camera's wall-clock time
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(Utc.from_utc_datetime(&dt.naive_local()));
     }
-    if let Ok(dt) = DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%z") {
-        return Some(dt.with_timezone(&Utc));
+    if let Ok(dt) = DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%z") {
+        return Some(Utc.from_utc_datetime(&dt.naive_local()));
     }
-    if let Ok(ndt) = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S") {
+    if let Ok(ndt) = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f") {
         return Some(Utc.from_utc_datetime(&ndt));
     }
     if let Ok(nd) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
@@ -315,10 +327,16 @@ pub fn extract_gps(path: &Path) -> Option<(f64, f64)> {
     valid_gps_coords(lat, lon)
 }
 
+/// A real instant as the time shown by a clock in `tz`, labelled UTC: the form in which every
+/// photo date is stored.
+pub fn wall_clock<Tz: TimeZone>(instant: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
+    Utc.from_utc_datetime(&instant.with_timezone(tz).naive_local())
+}
+
 fn mtime_fallback(path: &Path) -> ExifResult {
     if let Ok(m) = std::fs::metadata(path) {
         if let Ok(mtime) = m.modified() {
-            return ExifResult::FromFileMtime(mtime.into());
+            return ExifResult::FromFileMtime(wall_clock(mtime.into(), &Local));
         }
     }
     ExifResult::Missing
@@ -383,6 +401,69 @@ mod tests {
         let p = std::path::Path::new("IMG-20191220-WA0003.jpg");
         let dt = try_filename_date(p).unwrap();
         assert_eq!(dt.format("%Y-%m-%d").to_string(), "2019-12-20");
+    }
+
+    /// Smallest TIFF nom-exif accepts: one IFD holding a single ASCII date tag.
+    fn tiff_with_date(tag: u16, date: &str) -> Vec<u8> {
+        let mut out = b"II\x2a\x00\x08\x00\x00\x00\x01\x00".to_vec();
+        out.extend(tag.to_le_bytes());
+        out.extend(2u16.to_le_bytes()); // ASCII
+        out.extend(20u32.to_le_bytes()); // "YYYY:MM:DD HH:MM:SS\0"
+        out.extend(26u32.to_le_bytes()); // data right after the IFD
+        out.extend(0u32.to_le_bytes()); // no next IFD
+        out.extend(date.as_bytes());
+        out.push(0);
+        out.resize(4096, 0); // nom-exif refuses files too short to probe
+        out
+    }
+
+    fn stamp(dt: DateTime<Utc>) -> String {
+        dt.format("%Y-%m-%d %H:%M:%S").to_string()
+    }
+
+    #[test]
+    fn xmp_date_keeps_the_wall_clock_time() {
+        for s in [
+            "2023-01-01T00:30:00+01:00",
+            "2023-01-01T00:30:00+0100",
+            "2023-01-01T00:30:00.00+01:00",
+            "2023-01-01T00:30:00.00",
+            "2023-01-01T00:30:00",
+        ] {
+            assert_eq!(stamp(parse_iso8601(s).unwrap()), "2023-01-01 00:30:00", "{s}");
+        }
+    }
+
+    #[test]
+    fn modify_date_loses_to_filename_but_beats_mtime() {
+        const MODIFY_DATE: u16 = 0x0132;
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = tiff_with_date(MODIFY_DATE, "2022:05:06 07:08:09");
+
+        let named = dir.path().join("IMG_20190703_101112.tif");
+        std::fs::write(&named, &bytes).unwrap();
+        let result = extract_date(&named);
+        assert_eq!(result.date_source_label(), Some("filename"));
+        assert_eq!(stamp(result.datetime().unwrap()), "2019-07-03 10:11:12");
+
+        let unnamed = dir.path().join("scan.tif");
+        std::fs::write(&unnamed, &bytes).unwrap();
+        let result = extract_date(&unnamed);
+        assert_eq!(result.date_source_label(), Some("exif"));
+        assert_eq!(stamp(result.datetime().unwrap()), "2022-05-06 07:08:09");
+    }
+
+    #[test]
+    fn video_date_beats_only_the_file_date() {
+        let at = |y: i32| Utc.with_ymd_and_hms(y, 6, 1, 12, 0, 0).unwrap();
+        let source = |r: ExifResult, video| resolve_date(&r, video).1;
+
+        assert_eq!(source(ExifResult::FromExif(at(2001)), Some(at(2009))).as_deref(), Some("exif"));
+        assert_eq!(source(ExifResult::FromFilename(at(2001)), Some(at(2009))).as_deref(), Some("filename"));
+        assert_eq!(source(ExifResult::FromFileMtime(at(2001)), Some(at(2009))).as_deref(), Some("atom"));
+        assert_eq!(source(ExifResult::Missing, Some(at(2009))).as_deref(), Some("atom"));
+        assert_eq!(source(ExifResult::FromFileMtime(at(2001)), None).as_deref(), Some("mtime"));
+        assert_eq!(resolve_date(&ExifResult::Missing, None), (None, None));
     }
 
     #[test]

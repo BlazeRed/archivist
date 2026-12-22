@@ -79,7 +79,7 @@ function ConflictRowInner({
     : '';
   const existing = [
     img.conflict?.existing_path,
-    img.conflict?.existing_date && new Date(img.conflict.existing_date).toLocaleDateString(),
+    img.conflict?.existing_date && new Date(img.conflict.existing_date).toLocaleDateString(undefined, { timeZone: 'UTC' }),
   ].filter(Boolean).join(' · ');
 
   return (

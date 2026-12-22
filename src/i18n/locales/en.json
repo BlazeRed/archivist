@@ -28,7 +28,6 @@
     "dateFromFilename": "Date from filename"
   },
   "import": {
-    "unreadable": "{{count}} files could not be read and will not be imported",
     "selectDestination": "Select archive folder",
     "analyzing": "Analyzing media...",
     "analyzingProgress": "Analyzing {{current}} of {{total}}",
@@ -67,7 +66,14 @@
     "newImport": "New import",
     "showInTimeline": "Show in Timeline",
     "openFolder": "Open folder",
-    "openGroup": "Open group"
+    "openGroup": "Open group",
+    "leftBehind_one": "{{count}} file will stay out of the archive",
+    "leftBehind_other": "{{count}} files will stay out of the archive",
+    "leftUnsupported": "Format not supported: {{list}}",
+    "leftUnreadable": "Could not be read: {{count}}",
+    "showList": "Show list",
+    "guessedDates_one": "{{count}} item only has the date of its file, which may be wrong.",
+    "guessedDates_other": "{{count}} items only have the date of their file, which may be wrong."
   },
   "timeline": {
     "noMedia": "No media in archive",
@@ -218,6 +224,7 @@
     "duration": "Duration",
     "location": "Location",
     "editDate": "Edit date",
+    "time": "Time",
     "dateManual": "Set manually",
     "dateSaveError": "Could not change the date"
   },
@@ -265,5 +272,18 @@
     "openFolderError": "Could not open the Trash folder",
     "summary": "{{count}} items · {{size}}",
     "empty": "The trash is empty. Archivist never deletes files: to free space, delete them by hand from the Trash folder in your archive."
+  },
+  "dates": {
+    "check": "Check dates",
+    "checkDesc": "Reads the dates again from the files and shows the ones that look wrong. Nothing changes until you confirm.",
+    "allRight": "All dates are right",
+    "title_one": "{{count}} date to correct",
+    "title_other": "{{count}} dates to correct",
+    "body": "Dates you set by hand are never touched. Files moving to another month folder: {{count}}.",
+    "apply": "Correct {{count}}",
+    "done_one": "{{count}} date corrected",
+    "done_other": "{{count}} dates corrected",
+    "failed": "{{count}} could not be corrected",
+    "error": "Error: {{error}}"
   }
 }

@@ -1,13 +1,15 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Local, TimeZone, Utc};
 use regex::Regex;
+use crate::exif::wall_clock;
 
 pub struct VideoMeta {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<i64>,
+    /// Wall-clock time of the recording, labelled UTC like every date in Archivist.
     pub creation_time: Option<DateTime<Utc>>,
     pub codec: Option<String>,
     pub rotation: Option<i32>,
@@ -92,13 +94,7 @@ fn probe_via_ffmpeg(path: &Path) -> Option<VideoMeta> {
             .and_then(|c| c[1].parse::<i32>().ok())
     };
 
-    // creation_time metadata tag
-    let creation_time = {
-        let re = Regex::new(r"creation_time\s*:\s*(\S+)").ok()?;
-        re.captures(&info)
-            .and_then(|c| DateTime::parse_from_rfc3339(&c[1]).ok())
-            .map(|dt| dt.with_timezone(&Utc))
-    };
+    let creation_time = capture_time(&info, &Local);
 
     Some(VideoMeta {
         width,
@@ -108,6 +104,23 @@ fn probe_via_ffmpeg(path: &Path) -> Option<VideoMeta> {
         codec,
         rotation,
     })
+}
+
+/// Recording time as wall-clock time (labelled UTC). iPhones write the local time with its
+/// offset (`com.apple.quicktime.creationdate`): used as is. The standard `creation_time` is
+/// real UTC: converted to `tz`, the computer's time zone, the best guess available.
+fn capture_time<Tz: TimeZone>(info: &str, tz: &Tz) -> Option<DateTime<Utc>> {
+    let tag = |name: &str| {
+        let re = Regex::new(&format!(r"{name}\s*:\s*(\S+)")).ok()?;
+        let value = re.captures(info)?[1].to_string();
+        DateTime::parse_from_rfc3339(&value)
+            .or_else(|_| DateTime::parse_from_str(&value, "%Y-%m-%dT%H:%M:%S%z"))
+            .ok()
+    };
+    if let Some(local) = tag(r"com\.apple\.quicktime\.creationdate") {
+        return Some(Utc.from_utc_datetime(&local.naive_local()));
+    }
+    Some(wall_clock(tag("creation_time")?.with_timezone(&Utc), tz))
 }
 
 fn parse_video_stream(info: &str) -> (Option<String>, Option<u32>, Option<u32>) {
@@ -228,7 +241,7 @@ fn parse_mvhd(f: &mut File, data_start: u64) -> Option<(i64, Option<DateTime<Utc
     // QuickTime epoch is 1904-01-01; Unix epoch offset = 2082844800s
     let creation_time = if creation_raw > 0 {
         let unix_secs = creation_raw as i64 - 2_082_844_800;
-        Utc.timestamp_opt(unix_secs, 0).single()
+        Utc.timestamp_opt(unix_secs, 0).single().map(|t| wall_clock(t, &Local))
     } else {
         None
     };
@@ -263,4 +276,33 @@ fn read_u64(f: &mut File, pos: u64) -> Option<u64> {
     let mut buf = [0u8; 8];
     f.read_exact(&mut buf).ok()?;
     Some(u64::from_be_bytes(buf))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    fn stamp(info: &str, offset_hours: i32) -> Option<String> {
+        let tz = FixedOffset::east_opt(offset_hours * 3600).unwrap();
+        capture_time(info, &tz).map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+    }
+
+    #[test]
+    fn creation_time_is_converted_from_utc() {
+        let info = "    creation_time   : 2022-12-31T23:30:00.000000Z\n";
+        assert_eq!(stamp(info, 1).as_deref(), Some("2023-01-01 00:30:00"));
+        assert_eq!(stamp(info, 0).as_deref(), Some("2022-12-31 23:30:00"));
+    }
+
+    #[test]
+    fn quicktime_local_date_wins_and_ignores_the_computer_zone() {
+        let info = "    creation_time   : 2023-07-15T08:20:30.000000Z\n    com.apple.quicktime.creationdate: 2023-07-15T10:20:30+0200\n";
+        assert_eq!(stamp(info, -5).as_deref(), Some("2023-07-15 10:20:30"));
+    }
+
+    #[test]
+    fn no_date_tag_gives_none() {
+        assert_eq!(stamp("  Duration: 00:00:01.52, start: 0.0\n", 1), None);
+    }
 }

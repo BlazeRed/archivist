@@ -6,7 +6,12 @@ use crate::{exif, hasher, thumbnail, error::AppError};
 use crate::db::image::NewImage;
 
 const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "tiff", "tif", "bmp", "heic", "heif"];
-const SUPPORTED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp"];
+const SUPPORTED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp", "mpg", "mpeg", "wmv", "vob", "flv", "mts", "m2ts"];
+
+/// Every importable extension, for the file picker: the frontend must not keep its own list.
+pub fn supported_extensions() -> Vec<&'static str> {
+    [SUPPORTED_IMAGE_EXTENSIONS, SUPPORTED_VIDEO_EXTENSIONS].concat()
+}
 
 pub fn classify_media(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
@@ -85,7 +90,18 @@ pub struct ProgressPayload {
     pub filename: String,
 }
 
-pub fn scan_source(source_path: &str) -> Result<Vec<ScannedImage>, AppError> {
+/// Everything found in the source. What cannot be imported is listed, never dropped silently:
+/// the user decides from this whether the old disk can be emptied.
+#[derive(Debug, Default, Serialize)]
+pub struct ScanResult {
+    pub images: Vec<ScannedImage>,
+    /// Paths of files in a format Archivist does not import
+    pub unsupported: Vec<String>,
+    /// Paths of files and folders that could not be read
+    pub unreadable: Vec<String>,
+}
+
+pub fn scan_source(source_path: &str) -> Result<ScanResult, AppError> {
     let path = Path::new(source_path);
 
     if !path.exists() {
@@ -95,7 +111,7 @@ pub fn scan_source(source_path: &str) -> Result<Vec<ScannedImage>, AppError> {
         });
     }
 
-    let mut images = Vec::new();
+    let mut result = ScanResult::default();
 
     if path.is_file() {
         if is_supported_media(path) {
@@ -103,7 +119,7 @@ pub fn scan_source(source_path: &str) -> Result<Vec<ScannedImage>, AppError> {
                 path: source_path.to_string(),
                 message: e.to_string(),
             })?;
-            images.push(ScannedImage {
+            result.images.push(ScannedImage {
                 path: path.to_string_lossy().to_string(),
                 filename: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
                 size: metadata.len(),
@@ -115,41 +131,59 @@ pub fn scan_source(source_path: &str) -> Result<Vec<ScannedImage>, AppError> {
             });
         }
     } else {
-        scan_directory(path, &mut images)?;
+        scan_directory(path, &mut result)?;
     }
 
-    images.sort_by(|a, b| a.filename.cmp(&b.filename));
-    Ok(images)
+    result.images.sort_by(|a, b| a.filename.cmp(&b.filename));
+    result.unsupported.sort();
+    result.unreadable.sort();
+    Ok(result)
 }
 
-fn scan_directory(dir: &Path, images: &mut Vec<ScannedImage>) -> Result<(), AppError> {
+/// Fails only if `dir` itself cannot be listed; unreadable subfolders are reported and skipped.
+fn scan_directory(dir: &Path, result: &mut ScanResult) -> Result<(), AppError> {
     let entries = std::fs::read_dir(dir).map_err(|e| AppError::FileRead {
         path: dir.to_string_lossy().to_string(),
         message: e.to_string(),
     })?;
 
-    for entry in entries.flatten() {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            result.unreadable.push(dir.to_string_lossy().to_string());
+            continue;
+        };
         let path = entry.path();
         // file_type() doesn't follow symlinks: a linked folder is never entered, so a link
         // loop can't recurse forever (stack overflow). Linked files are still imported.
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         if is_dir {
             if is_archive_internal(&path) { continue; }
-            scan_directory(&path, images)?;
+            if scan_directory(&path, result).is_err() {
+                result.unreadable.push(path.to_string_lossy().to_string());
+            }
         } else if is_supported_media(&path) {
-            if let Ok(metadata) = std::fs::metadata(&path) {
-                images.push(ScannedImage {
+            match std::fs::metadata(&path) {
+                Ok(metadata) => result.images.push(ScannedImage {
                     path: path.to_string_lossy().to_string(),
                     filename: path.file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default(),
                     size: metadata.len(),
-                });
+                }),
+                Err(_) => result.unreadable.push(path.to_string_lossy().to_string()),
             }
+        } else if !is_system_file(&path) {
+            result.unsupported.push(path.to_string_lossy().to_string());
         }
     }
 
     Ok(())
+}
+
+/// Hidden files and the ones the operating system drops in every folder: not the user's content.
+fn is_system_file(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    name.starts_with('.') || name == "thumbs.db" || name == "desktop.ini"
 }
 
 /// An Archivist archive's own folders inside a source (e.g. importing from a folder that
@@ -178,31 +212,15 @@ pub fn analyze_image(scanned: &ScannedImage) -> Result<AnalyzedImage, AppError> 
 
     let (width, height, duration_ms, taken_at, date_source, codec, rotation) = if media_type == "video" {
         let vm = crate::video_meta::parse_video_meta(path);
-        // Priority: filename pattern > atom/probe creation_time > mtime
-        let exif_src = exif_result.date_source_label();
-        let (final_taken_at, final_source) = match exif_src {
-            Some("exif") | Some("filename") => (
-                exif_result.datetime().map(|dt| dt.to_rfc3339()),
-                exif_src.map(|s| s.to_string()),
-            ),
-            _ => {
-                if let Some(ct) = vm.creation_time {
-                    (Some(ct.to_rfc3339()), Some("atom".to_string()))
-                } else {
-                    (
-                        exif_result.datetime().map(|dt| dt.to_rfc3339()),
-                        exif_src.map(|s| s.to_string()),
-                    )
-                }
-            }
-        };
+        let (final_taken_at, final_source) = exif::resolve_date(&exif_result, vm.creation_time);
         (vm.width, vm.height, vm.duration_ms, final_taken_at, final_source, vm.codec, vm.rotation)
     } else {
         let (w, h) = match thumbnail::get_image_dimensions(path) {
             Ok((w, h)) => (Some(w), Some(h)),
             Err(_) => (None, None),
         };
-        (w, h, None, exif_result.datetime().map(|dt| dt.to_rfc3339()), exif_result.date_source_label().map(|s| s.to_string()), None, None)
+        let (taken_at, date_source) = exif::resolve_date(&exif_result, None);
+        (w, h, None, taken_at, date_source, None, None)
     };
 
     // GPS is photo-only for now (video GPS extraction is out of scope).
@@ -863,9 +881,47 @@ mod tests {
         std::fs::write(root.join("Trash/c.jpg"), b"c").unwrap();
 
         let mut names: Vec<String> = scan_source(root.to_str().unwrap()).unwrap()
-            .into_iter().map(|s| s.filename).collect();
+            .images.into_iter().map(|s| s.filename).collect();
         names.sort();
         assert_eq!(names, vec!["a.jpg", "b.jpg", "c.jpg"]);
+    }
+
+    #[test]
+    fn scan_reports_what_it_leaves_behind() {
+        let src = tempfile::tempdir().unwrap();
+        let root = src.path();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        for file in ["a.jpg", "b.MP4", "raw.psd", "docs/letter.pdf", "Thumbs.db", "desktop.ini", ".DS_Store"] {
+            std::fs::write(root.join(file), b"x").unwrap();
+        }
+
+        let result = scan_source(root.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.images.len(), 2);
+        let path = |file: &str| root.join(file).to_string_lossy().to_string();
+        assert_eq!(result.unsupported, vec![path("docs/letter.pdf"), path("raw.psd")]);
+        assert!(result.unreadable.is_empty());
+    }
+
+    /// One locked folder must not stop the scan of everything else.
+    #[cfg(unix)]
+    #[test]
+    fn scan_reports_unreadable_folders_and_goes_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let src = tempfile::tempdir().unwrap();
+        let locked = src.path().join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(src.path().join("a.jpg"), b"x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let readable_anyway = std::fs::read_dir(&locked).is_ok(); // running as root
+
+        let result = scan_source(src.path().to_str().unwrap()).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(result.images.len(), 1);
+        if !readable_anyway {
+            assert_eq!(result.unreadable, vec![locked.to_string_lossy().to_string()]);
+        }
     }
 
     /// Regression test: files that fail analysis were dropped silently; they must be reported.

@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { takenMonth, takenYear } from '@/lib/dateKeys';
 
 /** Filters pill + floating panel. Controlled: the Timeline passes its store filter, AddMediaModal a local one.
  *  `children` adds extra controls at the start of the panel; the group select shows only when groups are passed. */
@@ -52,8 +53,8 @@ export function FilterPopover({ filter, setFilter, allImages, availableYears, av
     if (filter.yearFrom !== null && filter.yearFrom !== filter.yearTo) return [];
     const months = new Set(
       allImages
-        .filter(img => img.taken_at && new Date(img.taken_at).getFullYear() === monthYear)
-        .map(img => new Date(img.taken_at!).getMonth() + 1)
+        .filter(img => img.taken_at && takenYear(img.taken_at) === monthYear)
+        .map(img => takenMonth(img.taken_at!))
     );
     return [...months].sort((a, b) => a - b);
   }, [allImages, monthYear, filter.yearFrom, filter.yearTo]);
