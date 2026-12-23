@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 
 /** Long operations over the whole archive: only one at a time */
-export type ArchiveTask = 'rescan' | 'thumbnails' | 'dates' | 'similar';
+export type ArchiveTask = 'rescan' | 'thumbnails' | 'dates' | 'similar' | 'export';
 
 interface UIState {
   settingsOpen: boolean;

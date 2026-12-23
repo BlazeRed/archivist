@@ -5,11 +5,13 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { toast } from 'sonner';
 import { getThumbnailUrl } from '@/lib/archivePath';
+import { invokeWithProgress } from '@/lib/progressToast';
 import { useGroupStore } from '../stores/dataStore';
 import { useGroupUIStore } from '../stores/groupUIStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { useTimelineStore } from '../stores/timelineStore';
 import { useUIStore } from '../stores/uiStore';
+import { useArchiveBusy } from '../hooks/useArchiveBusy';
 import { useGridSelection } from '../hooks/useGridSelection';
 import { AddMediaModal } from '../components/AddMediaModal';
 import { SelectModeButton } from '../components/TimelineNavbar';
@@ -26,6 +28,8 @@ import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+const EXPORT_TOAST_ID = 'export-group';
 
 interface ExportResult {
   copied: number;
@@ -52,6 +56,8 @@ export function GroupsPage() {
   const [mergeIntoId, setMergeIntoId] = useState<number | null>(null);
   const [showAddMedia, setShowAddMedia] = useState(false);
   const [exportingGroupId, setExportingGroupId] = useState<number | null>(null);
+  const setArchiveTask = useUIStore((s) => s.setArchiveTask);
+  const isBusy = useArchiveBusy();
   const [busy, setBusy] = useState(false);
   const { selected, clearSelection, toggle, handleClick, isSelectionMode: isPicking, setSelectionMode, exitSelection } = useGridSelection(groupImages);
 
@@ -133,18 +139,28 @@ export function GroupsPage() {
     const dest = await open({ directory: true });
     if (dest) {
       setExportingGroupId(groupId);
+      setArchiveTask('export');
       try {
-        const result = await invoke<ExportResult>('export_group', { groupId, destPath: dest });
-        toast.success(t('groups.exportSuccess', { count: result.copied, path: result.dest_path }));
+        const result = await invokeWithProgress<ExportResult>({
+          command: 'export_group',
+          args: { groupId, destPath: dest },
+          event: 'export_progress',
+          id: EXPORT_TOAST_ID,
+          title: t('groups.exportRunning'),
+          start: t('common.loading'),
+          describe: ({ current, total }) => t('groups.exportProgress', { current, total }),
+        });
+        toast.success(t('groups.exportSuccess', { count: result.copied, path: result.dest_path }), { id: EXPORT_TOAST_ID, description: null });
         if (result.errors.length > 0) {
           toast.warning(t('groups.exportPartial', { count: result.errors.length }));
           console.error('Export errors:', result.errors);
         }
       } catch (e) {
-        toast.error(t('groups.exportError'));
+        toast.error(t('groups.exportError'), { id: EXPORT_TOAST_ID, description: null });
         console.error('Export failed:', e);
       } finally {
         setExportingGroupId(null);
+        setArchiveTask(null);
       }
     }
   };
@@ -311,7 +327,7 @@ export function GroupsPage() {
                 variant="violet"
                 className={ROW_BUTTON}
                 onClick={() => handleExportGroup(selectedGroupId!)}
-                disabled={exportingGroupId === selectedGroupId}
+                disabled={isBusy}
               >
                 {exportingGroupId === selectedGroupId ? <LoaderCircleIcon className="animate-spin" /> : <FolderOutputIcon />}
                 {t('groups.export')}

@@ -9,8 +9,9 @@ export type Progress = { step?: string; current: number; total: number };
  * events, so it is visible from every page. The caller then shows the outcome with the same
  * `id`, which replaces the progress in place.
  */
-export async function invokeWithProgress<T>({ command, event, id, title, start, describe }: {
+export async function invokeWithProgress<T>({ command, args, event, id, title, start, describe }: {
   command: string;
+  args?: Record<string, unknown>;
   event: string;
   id: string;
   title: string;
@@ -28,5 +29,5 @@ export async function invokeWithProgress<T>({ command, event, id, title, start, 
     show(describe(payload));
   });
   // Stop listening before the outcome shows, or a late event would bring the spinner back
-  return invoke<T>(command).finally(unlisten);
+  return invoke<T>(command, args).finally(unlisten);
 }

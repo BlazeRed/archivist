@@ -199,16 +199,20 @@ async fn cleanup_unimported_thumbnails(
 
 #[tauri::command]
 async fn export_group(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
     group_id: i64,
     dest_path: String,
 ) -> Result<commands::ExportResult, error::AppError> {
+    use tauri::Emitter;
     let archive_path = state.get_archive_path().ok_or_else(|| error::AppError::ArchiveNotFound {
         path: "No archive path set".to_string(),
     })?;
     let db = state.db();
     tauri::async_runtime::spawn_blocking(move || {
-        commands::export_group(&db, group_id, &dest_path, &archive_path)
+        commands::export_group(&db, group_id, &dest_path, &archive_path, |current, total| {
+            let _ = app.emit("export_progress", serde_json::json!({ "current": current, "total": total }));
+        })
     })
     .await
     .map_err(|e| error::AppError::Internal { message: e.to_string() })?

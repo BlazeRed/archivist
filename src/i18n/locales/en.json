@@ -146,6 +146,8 @@
     "addMediaTitle": "Add Media",
     "addMediaConfirm": "Add {{count}} items",
     "allMediaAdded": "All items are already in this group",
+    "exportRunning": "Exporting…",
+    "exportProgress": "Copying file {{current}} of {{total}}",
     "exportSuccess": "{{count}} files exported to {{path}}",
     "exportError": "Export failed",
     "exportPartial": "{{count}} files not exported (missing or unreadable)",

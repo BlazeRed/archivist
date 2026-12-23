@@ -20,6 +20,7 @@ pub fn export_group(
     group_id: i64,
     dest_path: &str,
     archive_root: &str,
+    on_progress: impl Fn(usize, usize),
 ) -> Result<ExportResult, AppError> {
     let group = db.get_group(group_id)?.ok_or(AppError::GroupNotFound { id: group_id })?;
 
@@ -37,7 +38,9 @@ pub fn export_group(
         });
     }
 
-    for image_id in image_ids {
+    let total = image_ids.len();
+    for (i, image_id) in image_ids.into_iter().enumerate() {
+        on_progress(i + 1, total);
         if let Some(image) = db.get_image(&image_id)? {
             let src = Path::new(archive_root).join(&image.file_path);
             let dst = unique_dest(&dest, &image.filename);
@@ -132,7 +135,11 @@ mod tests {
         std::fs::create_dir_all(dest.join(".._Trip_ day 1")).unwrap();
         std::fs::write(dest.join(".._Trip_ day 1/IMG_0001.jpg"), b"user file").unwrap();
 
-        let result = export_group(&db, group, dest.to_str().unwrap(), archive.path().to_str().unwrap()).unwrap();
+        let progress = std::cell::RefCell::new(Vec::new());
+        let result = export_group(&db, group, dest.to_str().unwrap(), archive.path().to_str().unwrap(), |current, total| {
+            progress.borrow_mut().push((current, total));
+        }).unwrap();
+        assert_eq!(progress.into_inner(), [(1, 2), (2, 2)]);
 
         assert_eq!((result.copied, result.errors.len()), (2, 0));
         let folder = Path::new(&result.dest_path);
