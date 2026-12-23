@@ -189,6 +189,68 @@ impl super::Database {
         Ok(count > 0)
     }
 
+    /// The live row pointing at this file, if any.
+    pub fn get_live_image_at(&self, file_path: &str) -> Result<Option<Image>, super::AppError> {
+        let conn = self.connection();
+        let sql = format!("SELECT {SELECT_COLS} FROM images WHERE file_path = ?1 AND trashed_at IS NULL");
+        Ok(conn.query_row(&sql, [file_path], map_row).optional()?)
+    }
+
+    /// Rewrites what is read from the file itself, after the file changed. The date stays: it
+    /// belongs to the item, and an editor may have dropped it from the file.
+    pub fn refresh_image(&self, image: &NewImage) -> Result<(), super::AppError> {
+        let mut conn = self.connection();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE images SET width=?1, height=?2, file_size=?3, has_exif=?4, thumbnail_path=?5, duration_ms=?6, \
+             codec=?7, rotation=?8, web_path=?9, latitude=?10, longitude=?11 WHERE id=?12",
+            params![
+                image.width, image.height, image.file_size, image.has_exif as i32, image.thumbnail_path, image.duration_ms,
+                image.codec, image.rotation, image.web_path, image.latitude, image.longitude, image.id,
+            ],
+        )?;
+        tx.execute("DELETE FROM image_fingerprints WHERE image_id = ?1", [&image.id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Joins two rows of the same file: `into` takes groups, covers, favourite and a hand-set
+    /// date from `from`, whose row goes away. No file is touched.
+    pub fn merge_image_rows(&self, from: &str, into: &str) -> Result<(), super::AppError> {
+        let mut conn = self.connection();
+        let tx = conn.transaction()?;
+        for sql in [
+            "INSERT OR IGNORE INTO image_groups (image_id, group_id) SELECT ?2, group_id FROM image_groups WHERE image_id = ?1",
+            "UPDATE groups SET cover_image_id = ?2 WHERE cover_image_id = ?1",
+            "UPDATE images SET is_favourite = 1 WHERE id = ?2 AND (SELECT is_favourite FROM images WHERE id = ?1) = 1",
+            "UPDATE images SET taken_at = (SELECT taken_at FROM images WHERE id = ?1), date_source = 'manual' \
+             WHERE id = ?2 AND date_source IS NOT 'manual' AND (SELECT date_source FROM images WHERE id = ?1) = 'manual'",
+        ] {
+            tx.execute(sql, [from, into])?;
+        }
+        tx.execute("DELETE FROM images WHERE id = ?1", [from])?; // the rest cascades
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Clears a thumbnail or viewer copy that is no longer on disk, so that it is made again.
+    pub fn forget_cached_file(&self, rel_path: &str) -> Result<(), super::AppError> {
+        let conn = self.connection();
+        conn.execute("UPDATE images SET thumbnail_path = NULL WHERE thumbnail_path = ?1", [rel_path])?;
+        conn.execute("UPDATE images SET web_path = NULL WHERE web_path = ?1", [rel_path])?;
+        Ok(())
+    }
+
+    /// Whether a row uses this thumbnail or viewer copy. "Keep both" copies share one thumbnail.
+    pub fn is_cached_file_used(&self, rel_path: &str) -> Result<bool, super::AppError> {
+        let used = self.connection().query_row(
+            "SELECT EXISTS(SELECT 1 FROM images WHERE thumbnail_path = ?1 OR web_path = ?1)",
+            [rel_path],
+            |row| row.get(0),
+        )?;
+        Ok(used)
+    }
+
     pub fn get_all_image_paths(&self) -> Result<Vec<(String, String)>, super::AppError> {
         let conn = self.connection();
         let mut stmt = conn.prepare("SELECT id, file_path FROM images WHERE trashed_at IS NULL")?;

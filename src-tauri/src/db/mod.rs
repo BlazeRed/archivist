@@ -122,10 +122,11 @@ impl Database {
 
         // On Linux, h264 videos previously marked web_compatible can't play in
         // WebKitGTK without gstreamer-libav. Reset them so the transcode queue
-        // converts them to VP9 WebM.
+        // converts them to VP9 WebM. Only rows still playing the file itself: the ones pointing
+        // at a finished conversion (`.archivist/web/`) must keep it.
         #[cfg(target_os = "linux")]
         let _ = conn.execute(
-            "UPDATE images SET web_path = NULL WHERE codec = 'h264' AND web_path IS NOT NULL",
+            "UPDATE images SET web_path = NULL WHERE codec = 'h264' AND web_path NOT LIKE '.archivist/%'",
             [],
         );
 

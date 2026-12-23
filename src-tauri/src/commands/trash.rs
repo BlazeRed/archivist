@@ -87,18 +87,24 @@ pub fn get_trashed_images(archive_path: &str, db: &Database) -> Result<Vec<Image
     let root = Path::new(archive_path);
     let mut kept = Vec::new();
     for img in db.get_trashed_images()? {
-        if root.join(&img.file_path).exists() {
+        if !super::is_gone(&root.join(&img.file_path)) {
             kept.push(img);
             continue;
         }
         db.delete_image(&img.id)?;
-        for cached in [&img.thumbnail_path, &img.web_path].into_iter().flatten() {
-            if cached.starts_with(".archivist/") {
-                let _ = fs::remove_file(root.join(cached));
-            }
-        }
+        remove_unused_cache(root, &img, db)?;
     }
     Ok(kept)
+}
+
+/// Deletes the thumbnail and viewer copy `img` had, unless a row still uses them.
+pub(crate) fn remove_unused_cache(root: &Path, img: &Image, db: &Database) -> Result<(), AppError> {
+    for cached in [&img.thumbnail_path, &img.web_path].into_iter().flatten() {
+        if cached.starts_with(".archivist/") && !db.is_cached_file_used(cached)? {
+            let _ = fs::remove_file(root.join(cached));
+        }
+    }
+    Ok(())
 }
 
 /// Renames the file into `dest_dir` and points its DB row there.

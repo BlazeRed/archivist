@@ -108,14 +108,15 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 
       const images = applyClientFilter(allImages, filter, groupIds);
       const { selectedImage, previewImage } = get();
-      const newIds = new Set(allImages.map(img => img.id));
+      // The fresh row, not the old one: a rescan may have changed its paths
+      const fresh = (img: Image | null) => (img && allImages.find(i => i.id === img.id)) ?? null;
       set({
         allImages,
         images,
         availableYears: years,
         loading: false,
-        selectedImage: selectedImage && !newIds.has(selectedImage.id) ? null : selectedImage,
-        previewImage: previewImage && !newIds.has(previewImage.id) ? null : previewImage,
+        selectedImage: fresh(selectedImage),
+        previewImage: fresh(previewImage),
       });
     } catch (e) {
       set({ error: String(e), loading: false });

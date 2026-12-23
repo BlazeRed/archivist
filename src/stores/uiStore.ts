@@ -16,6 +16,9 @@ interface UIState {
    *  WebView may keep serving the stale cached image. */
   thumbnailCacheBust: number;
   bumpThumbnailCacheBust: () => void;
+  /** Paths the last rescan could not read, shown by `RescanReport`; empty = nothing to report */
+  rescanUnreadable: string[];
+  setRescanUnreadable: (paths: string[]) => void;
   /** Items in the archive's Trash folder (topbar dot) */
   trashCount: number;
   refreshTrashCount: () => Promise<void>;
@@ -29,6 +32,8 @@ export const useUIStore = create<UIState>((set) => ({
   setArchiveTask: (archiveTask) => set({ archiveTask }),
   thumbnailCacheBust: 0,
   bumpThumbnailCacheBust: () => set({ thumbnailCacheBust: Date.now() }),
+  rescanUnreadable: [],
+  setRescanUnreadable: (rescanUnreadable) => set({ rescanUnreadable }),
   trashCount: 0,
   refreshTrashCount: async () => {
     try {

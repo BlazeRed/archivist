@@ -2,7 +2,9 @@ import { Activity, useEffect, useLayoutEffect, useRef, type ReactNode } from 're
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Topbar } from './components/Topbar';
+import { RescanReport } from './components/RescanReport';
 import { Toaster } from './components/ui/sonner';
 import { TooltipProvider } from './components/ui/tooltip';
 import { TimelinePage } from './pages/TimelinePage';
@@ -55,7 +57,7 @@ function KeepScroll({ children }: { children: ReactNode }) {
 function App() {
   const { i18n } = useTranslation();
   const { pathname } = useLocation();
-  const { config, setConfig } = useAppConfigStore();
+  const { config, restoreConfig } = useAppConfigStore();
   const { settingsOpen, closeSettings } = useUIStore();
 
   useEffect(() => {
@@ -64,16 +66,18 @@ function App() {
         const saved = await invoke<Record<string, unknown> | null>('load_config');
         if (!saved) return;
 
-        const { archive_path, ...rest } = saved;
+        const { archive_path } = saved;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        setConfig(rest as any);
+        restoreConfig(saved as any);
         if (typeof saved.language === 'string') {
           i18n.changeLanguage(saved.language);
         }
 
         if (typeof archive_path === 'string' && archive_path) {
           const exists = await invoke<boolean>('path_exists', { path: archive_path });
-          if (!exists || !(await openArchive(archive_path))) setConfig({ archive_path: '' });
+          // Not opened (e.g. disk unplugged): the path stays saved, so the next start tries again
+          if (exists) await openArchive(archive_path);
+          else toast.error(i18n.t('settings.archiveOpenError'), { description: archive_path });
         }
       } catch (e) {
         console.error('Failed to load config:', e);
@@ -143,6 +147,7 @@ function App() {
         <SettingsPage />
       </div>
 
+      <RescanReport />
       <Toaster theme={config.theme} />
     </div>
     </TooltipProvider>

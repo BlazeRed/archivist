@@ -308,15 +308,17 @@ fn analyze_all(scanned: &[ScannedImage], on_progress: impl Fn(usize, &str) + Syn
     analysis
 }
 
-pub fn create_import_plan(images: Vec<AnalyzedImage>, db: &crate::db::Database) -> Result<ImportPlan, AppError> {
+/// A photo is a duplicate only while the archive still holds its file: a row left behind by a
+/// file deleted by hand (or by emptying `Trash/`) must not make the import skip the photo.
+pub fn create_import_plan(images: Vec<AnalyzedImage>, archive_path: &str, db: &crate::db::Database) -> Result<ImportPlan, AppError> {
     let total_size: u64 = images.iter().map(|i| i.size).sum();
 
     let mut resolved = Vec::with_capacity(images.len());
     for mut img in images {
         // Replanning against another archive: drop the old archive's conflict first
         img.conflict = None;
-        if db.image_exists(&img.hash)? {
-            if let Some(existing) = db.get_image(&img.hash)? {
+        if let Some(existing) = db.get_image(&img.hash)? {
+            if !super::is_gone(&Path::new(archive_path).join(&existing.file_path)) {
                 img.conflict = Some(ConflictInfo {
                     existing_id: existing.id.clone(),
                     existing_path: existing.file_path.clone(),
@@ -478,7 +480,7 @@ fn prepare_imports(
             generate_unique_filename(&dest_dir, &image.filename, is_keep_both, &reserved)
         };
         let dest_path = PathBuf::from(&dest_dir).join(&final_filename);
-        reserved.insert(dest_path.clone());
+        reserved.insert(name_key(&dest_path));
 
         let thumbnail_abs = PathBuf::from(archive_path)
             .join(".archivist/thumbnails")
@@ -547,6 +549,8 @@ fn import_one(
     archive_path: &str,
     db: &crate::db::Database,
 ) -> Result<(NewImage, Vec<String>), String> {
+    let entry_id = free_entry_id(&p, db).map_err(|e| format!("Failed to import {}: {}", p.image.filename, e))?;
+
     std::fs::create_dir_all(&p.dest_dir)
         .map_err(|e| format!("Failed to create directory {}: {}", p.dest_dir, e))?;
 
@@ -608,13 +612,13 @@ fn import_one(
         let compat = crate::video_meta::is_web_compatible(&p.image.codec, &p.dest_path);
         if compat { Some(relative_path.clone()) } else { None }
     } else if needs_viewer_copy(&p.dest_path) {
-        store_viewer_copy(archive_path, &p.entry_id, &p.dest_path)
+        store_viewer_copy(archive_path, &entry_id, &p.dest_path)
     } else {
         None
     };
 
     let new_image = NewImage {
-        id: p.entry_id,
+        id: entry_id,
         filename: p.final_filename.clone(),
         file_path: relative_path,
         taken_at: p.image.taken_at.clone(),
@@ -645,7 +649,30 @@ fn import_one(
         return Err(format!("DB insert error for {}: {}", new_image.filename, e));
     }
 
+    // The caller may offer to delete these: a file of the archive itself is never a source to clean up
+    sources.retain(|source| !is_inside(Path::new(source), Path::new(archive_path)));
     Ok((new_image, sources))
+}
+
+/// "Keep both" ids come from the filename, which is free again once an earlier copy was trashed
+/// or moved: reusing its id would overwrite that copy's row.
+fn free_entry_id(p: &PreparedImport, db: &crate::db::Database) -> Result<String, AppError> {
+    let mut id = p.entry_id.clone();
+    let is_keep_both = id != p.image.hash;
+    let mut n = 2;
+    while is_keep_both && db.image_exists(&id)? {
+        id = format!("{}-{n}", p.entry_id);
+        n += 1;
+    }
+    Ok(id)
+}
+
+/// Symlinks resolved. A path that cannot be resolved counts as inside: when unsure, not deletable.
+fn is_inside(path: &Path, dir: &Path) -> bool {
+    match (path.canonicalize(), dir.canonicalize()) {
+        (Ok(path), Ok(dir)) => path.starts_with(dir),
+        _ => true,
+    }
 }
 
 pub(crate) fn destination_path(archive_root: &str, taken_at: &Option<String>) -> String {
@@ -774,7 +801,8 @@ pub fn cleanup_unimported_thumbnails(
     for hash in &hashes {
         let path = thumb_dir.join(format!("{}.jpg", hash));
         if path.exists() {
-            if let Ok(false) = db.image_exists(hash) {
+            // By path, not by id: a "keep both" copy uses the same thumbnail under another id
+            if let Ok(false) = db.is_cached_file_used(&format!(".archivist/thumbnails/{hash}.jpg")) {
                 let _ = std::fs::remove_file(&path);
             }
         }
@@ -793,13 +821,18 @@ pub fn cleanup_temp_thumbnails() -> Result<(), AppError> {
     Ok(())
 }
 
+/// `IMG.jpg` and `img.JPG` are the same file on Windows, macOS and exFAT disks.
+fn name_key(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
 /// `original` if free (unless `force_suffix`), else `stem_N.ext` with the first free N.
-/// Free = not on disk and not in `reserved` (names handed out earlier in the same batch).
+/// Free = not on disk and not in `reserved` (names handed out earlier in the same batch, as `name_key`s).
 pub fn generate_unique_filename(dir: &str, original: &str, force_suffix: bool, reserved: &HashSet<PathBuf>) -> String {
     let path = Path::new(dir);
     let is_taken = |name: &str| {
         let candidate = path.join(name);
-        candidate.exists() || reserved.contains(&candidate)
+        candidate.exists() || reserved.contains(&name_key(&candidate))
     };
     if !force_suffix && !is_taken(original) {
         return original.to_string();
@@ -1102,7 +1135,7 @@ mod tests {
         assert_eq!(scan.unsupported, vec![src.path().join("lonely.xmp").to_string_lossy().to_string()]);
 
         let images = analyze_all(&scan.images, |_, _| {}).images;
-        let plan = create_import_plan(images, &db).unwrap();
+        let plan = create_import_plan(images, &archive_path, &db).unwrap();
         let (prepared, _, _) = prepare_imports(&plan, &[], &archive_path);
         let (_, sources) = import_one(prepared.into_iter().next().unwrap(), &archive_path, &db).unwrap();
 
@@ -1156,5 +1189,229 @@ mod tests {
         let saved = db.get_all_groups().unwrap().remove(0);
         assert_eq!(saved.name, "Trip");
         assert_eq!(saved.cover_image_id.as_deref(), Some("dup"), "the dated one is the cover");
+    }
+}
+
+#[cfg(test)]
+mod archive_lifecycle_tests {
+    use super::*;
+    use crate::db::Database;
+    use crate::commands::{rescan::rescan_archive, trash::{trash_images, get_trashed_images}};
+
+    struct Env { _d: tempfile::TempDir, src: PathBuf, arch: String, db: Database }
+    fn env() -> Env {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src"); let arch = d.path().join("arch");
+        std::fs::create_dir_all(&src).unwrap(); std::fs::create_dir_all(&arch).unwrap();
+        let db = Database::new(&arch.join(".archivist/archivist.db")).unwrap();
+        Env { src, arch: arch.to_string_lossy().into(), db, _d: d }
+    }
+    fn png(p: &Path) { image::RgbImage::from_pixel(8, 8, image::Rgb([200, 10, 10])).save(p).unwrap(); }
+    fn import(e: &Env, file: &Path, action: Option<ImportAction>) -> (NewImage, Vec<String>) {
+        let s = ScannedImage { path: file.to_string_lossy().into(), filename: file.file_name().unwrap().to_string_lossy().into(), size: std::fs::metadata(file).unwrap().len() };
+        let plan = create_import_plan(vec![analyze_image(&s).unwrap()], &e.arch, &e.db).unwrap();
+        let res: Vec<_> = action.into_iter().map(|action| ImportResolution { hash: plan.images[0].hash.clone(), action }).collect();
+        let (mut p, _, _) = prepare_imports(&plan, &res, &e.arch);
+        import_one(p.remove(0), &e.arch, &e.db).unwrap()
+    }
+    fn abs(e: &Env, i: &NewImage) -> PathBuf { Path::new(&e.arch).join(&i.file_path) }
+    fn rows(e: &Env) -> Vec<(String, String)> { e.db.get_all_image_paths().unwrap() }
+
+    #[test]
+    fn replace_from_inside_archive_never_offers_archive_file_for_deletion() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        let inside = abs(&e, &img);
+        let (again, sources) = import(&e, &inside, Some(ImportAction::Replace));
+        assert!(!sources.iter().any(|s| Path::new(s) == abs(&e, &again)), "archive's only file is deletable as source: {sources:?}");
+    }
+    #[test]
+    fn photo_gone_from_disk_is_not_a_duplicate() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        trash_images(&e.arch, &[img.id.clone()], &e.db).unwrap();
+        std::fs::remove_dir_all(Path::new(&e.arch).join("Trash")).unwrap();
+        let s = ScannedImage { path: f.to_string_lossy().into(), filename: "x.png".into(), size: 1 };
+        let plan = create_import_plan(vec![analyze_image(&s).unwrap()], &e.arch, &e.db).unwrap();
+        assert_eq!(plan.conflicts_count, 0, "file no longer in the archive, still reported as duplicate (default Skip)");
+    }
+    #[test]
+    fn keep_both_copy_survives_rescan_as_one_row() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (orig, _) = import(&e, &f, None);
+        import(&e, &f, Some(ImportAction::KeepBoth));
+        std::fs::remove_file(abs(&e, &orig)).unwrap();
+        rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        let r = rows(&e); let paths: HashSet<_> = r.iter().map(|x| &x.1).collect();
+        assert_eq!(paths.len(), r.len(), "two rows on one file: {r:?}");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_folder_does_not_stop_rescan() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = env(); let dir = Path::new(&e.arch).join("lost+found");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {});
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(r.is_ok(), "{:?}", r.err());
+    }
+    #[test]
+    fn converted_video_is_remembered_after_reopen() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        e.db.connection().execute("UPDATE images SET media_type='video', codec='h264', web_path='.archivist/web/x.webm'", []).unwrap();
+        let again = Database::new(&Path::new(&e.arch).join(".archivist/archivist.db")).unwrap();
+        assert_eq!(again.get_image(&img.id).unwrap().unwrap().web_path.as_deref(), Some(".archivist/web/x.webm"));
+    }
+    #[test]
+    fn second_keep_both_does_not_take_over_a_trashed_copy() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        import(&e, &f, None);
+        let (copy, _) = import(&e, &f, Some(ImportAction::KeepBoth));
+        trash_images(&e.arch, &[copy.id.clone()], &e.db).unwrap();
+        import(&e, &f, Some(ImportAction::KeepBoth));
+        assert_eq!(e.db.get_trash_count().unwrap(), 1, "trashed copy lost its row: file orphaned in Trash");
+    }
+    #[test]
+    fn emptying_trash_keeps_thumbnail_of_the_other_copy() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (orig, _) = import(&e, &f, None);
+        let (copy, _) = import(&e, &f, Some(ImportAction::KeepBoth));
+        trash_images(&e.arch, &[copy.id.clone()], &e.db).unwrap();
+        std::fs::remove_dir_all(Path::new(&e.arch).join("Trash")).unwrap();
+        get_trashed_images(&e.arch, &e.db).unwrap();
+        assert!(Path::new(&e.arch).join(orig.thumbnail_path.unwrap()).exists(), "live photo lost its thumbnail");
+    }
+    /// A photo edited in place has a new hash, but is still the same item (groups, favourite).
+    #[test]
+    fn photo_edited_in_place_keeps_its_only_row() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        image::RgbImage::from_pixel(9, 9, image::Rgb([1, 2, 3])).save(abs(&e, &img)).unwrap();
+        rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert_eq!(rows(&e), vec![(img.id, img.file_path)]);
+    }
+    /// Files in a folder that cannot be read are not "missing": confirming that would drop their rows.
+    #[cfg(unix)]
+    #[test]
+    fn photos_in_unreadable_folder_are_not_reported_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        let dir = abs(&e, &img).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {});
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(r.unwrap().missing.is_empty());
+    }
+    #[test]
+    fn names_differing_only_by_case_do_not_collide() {
+        let reserved = HashSet::from([name_key(Path::new("/a/IMG.jpg"))]);
+        assert_eq!(generate_unique_filename("/a", "img.JPG", false, &reserved), "img_1.JPG");
+    }
+
+    fn png2(p: &Path) { image::RgbImage::from_pixel(40, 30, image::Rgb([1, 2, 3])).save(p).unwrap(); }
+    #[test]
+    fn known_photo_moved_over_another_is_relinked() {
+        let e = env();
+        let f1 = e.src.join("20240105_101010.png"); png(&f1);
+        let f2 = e.src.join("20240106_101010.png"); png2(&f2);
+        let (one, _) = import(&e, &f1, None); let (two, _) = import(&e, &f2, None);
+        std::fs::rename(abs(&e, &two), abs(&e, &one)).unwrap();
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        let missing: Vec<_> = r.missing.iter().map(|m| m.id.clone()).collect();
+        assert_eq!(missing, vec![one.id], "wrong photo reported missing (two = {})", two.id);
+    }
+    #[test]
+    fn edited_photo_gets_fresh_size() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None); png2(&abs(&e, &img));
+        rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert_eq!(e.db.get_image(&img.id).unwrap().unwrap().width, Some(40));
+    }
+    #[test]
+    fn double_rows_are_merged_keeping_groups_and_favourite() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        e.db.insert_image(&NewImage { id: "double".into(), ..img.clone() }).unwrap();
+        e.db.set_image_favourite("double", true).unwrap();
+        let group = e.db.create_group("g").unwrap();
+        e.db.add_image_to_group("double", group).unwrap();
+        rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert_eq!(rows(&e), vec![(img.id.clone(), img.file_path.clone())]);
+        assert!(e.db.get_image(&img.id).unwrap().unwrap().is_favourite);
+        assert_eq!(e.db.get_images_in_group(group).unwrap(), vec![img.id.clone()]);
+        assert!(abs(&e, &img).exists() && Path::new(&e.arch).join(img.thumbnail_path.unwrap()).exists());
+    }
+    #[test]
+    fn rescan_rebuilds_a_lost_thumbnail() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        let thumb = Path::new(&e.arch).join(img.thumbnail_path.unwrap());
+        std::fs::remove_file(&thumb).unwrap();
+        rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert!(thumb.exists());
+    }
+    #[test]
+    fn two_photos_that_swapped_names_keep_their_rows() {
+        let e = env();
+        let f1 = e.src.join("20240105_101010.png"); png(&f1);
+        let f2 = e.src.join("20240106_101010.png"); png2(&f2);
+        let (one, _) = import(&e, &f1, None); let (two, _) = import(&e, &f2, None);
+        let tmp = e.src.join("tmp.png");
+        std::fs::rename(abs(&e, &one), &tmp).unwrap();
+        std::fs::rename(abs(&e, &two), abs(&e, &one)).unwrap();
+        std::fs::rename(&tmp, abs(&e, &two)).unwrap();
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert!(r.missing.is_empty() && r.added == 0);
+        for img in [&one, &two] {
+            let row = e.db.get_image(&img.id).unwrap().unwrap();
+            assert_eq!(hasher::compute_hash(&Path::new(&e.arch).join(row.file_path)).unwrap(), img.id);
+        }
+    }
+    /// The photo moved away and a new one took its name: both must be there afterwards.
+    #[test]
+    fn new_photo_in_the_place_of_a_moved_one_is_added() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        std::fs::rename(abs(&e, &img), Path::new(&e.arch).join("moved.png")).unwrap();
+        png2(&abs(&e, &img));
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert_eq!((r.added, r.relinked, r.missing.len(), rows(&e).len()), (1, 1, 0, 2));
+        for (id, rel) in rows(&e) {
+            assert_eq!(hasher::compute_hash(&Path::new(&e.arch).join(rel)).unwrap(), id);
+        }
+    }
+    /// Editing the original must not change the thumbnail of its "Keep both" copy.
+    #[test]
+    fn edited_original_leaves_the_copy_thumbnail_alone() {
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (orig, _) = import(&e, &f, None);
+        let (copy, _) = import(&e, &f, Some(ImportAction::KeepBoth));
+        let shared = Path::new(&e.arch).join(copy.thumbnail_path.unwrap());
+        let before = std::fs::read(&shared).unwrap();
+        png2(&abs(&e, &orig));
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert_eq!(r.refreshed, 1);
+        assert_eq!(std::fs::read(&shared).unwrap(), before);
+        let again = rescan_archive(&e.arch, &e.db, |_, _, _| {}).unwrap();
+        assert_eq!((again.refreshed, again.added, again.merged), (0, 0, 0), "a second rescan must find nothing to do");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_files_and_folders_are_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = env(); let f = e.src.join("20240105_101010.png"); png(&f);
+        let (img, _) = import(&e, &f, None);
+        let closed = [Path::new(&e.arch).join("closed"), Path::new(&e.arch).join("lost+found")];
+        let set = |p: &Path, mode| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        for d in &closed { std::fs::create_dir(d).unwrap(); set(d, 0o000); }
+        set(&abs(&e, &img), 0o000);
+        let r = rescan_archive(&e.arch, &e.db, |_, _, _| {});
+        for d in &closed { set(d, 0o755); }
+        let r = r.unwrap();
+        assert_eq!(r.unreadable, vec![abs(&e, &img).to_string_lossy().to_string(), closed[0].to_string_lossy().to_string()]);
+        assert!(r.missing.is_empty());
     }
 }

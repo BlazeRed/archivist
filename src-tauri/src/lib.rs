@@ -141,7 +141,7 @@ async fn create_import_plan(
     // Conflict review shows thumbnails from the destination, which may not be the open archive
     allow_assets(&app, &archive_path)?;
     let db = state.db_for(&archive_path)?;
-    tauri::async_runtime::spawn_blocking(move || commands::create_import_plan(images, &*db))
+    tauri::async_runtime::spawn_blocking(move || commands::create_import_plan(images, &archive_path, &*db))
         .await
         .map_err(|e| error::AppError::Internal { message: e.to_string() })?
 }

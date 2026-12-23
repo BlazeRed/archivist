@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,6 +21,12 @@ pub struct RescanResult {
     pub moved: usize,
     /// Known files found at a new path (moved by the user): their rows now point there
     pub relinked: usize,
+    /// Files changed in place (edited): size, thumbnail and the like were read again
+    pub refreshed: usize,
+    /// Rows removed because another row pointed at the same file
+    pub merged: usize,
+    /// Paths of files and folders that could not be read: nothing is known about what they hold
+    pub unreadable: Vec<String>,
     pub thumbnailed: usize,
     /// Viewer copies created for archived RAW and HEIC photos
     pub previews: usize,
@@ -51,7 +58,15 @@ struct DiscoveredFile {
     longitude: Option<f64>,
 }
 
-/// `on_progress(step, current, total)`: steps are `reading` (every file), `adding` (new ones),
+enum FoundFile {
+    New(DiscoveredFile),
+    /// A row points at this path, but the content is no longer the one it was made from
+    Changed(DiscoveredFile),
+    /// Hash already in the DB, at a path no row points at
+    Known(String, PathBuf),
+}
+
+/// `on_progress(step, current, total)`: steps are `reading` (new and changed files), `adding` (new ones),
 /// `previews` (missing viewer copies), then `finishing` (other repairs, no count).
 pub fn rescan_archive(
     archive_path: &str,
@@ -66,48 +81,64 @@ pub fn rescan_archive(
         });
     }
 
-    // Phase 1: collect all image paths (serial walk)
-    let candidates = collect_image_paths(root)?;
+    let mut unreadable: Vec<String> = Vec::new();
+    forget_lost_cache(root, db)?;
+    let merged = merge_double_rows(root, db)?;
 
-    // Phase 2: parallel hash + EXIF + dims for new files; known hashes are set aside
-    let mut known: Vec<(String, PathBuf)> = Vec::new();
-    let started = AtomicUsize::new(0);
-    let found: Vec<Result<DiscoveredFile, (String, PathBuf)>> = candidates
-        .par_iter()
-        .filter_map(|path| {
-            on_progress("reading", started.fetch_add(1, Ordering::SeqCst) + 1, candidates.len());
-            let id = compute_image_id(path).ok()?;
-            if db.image_exists(&id).ok()? { return Some(Err((id, path.clone()))); }
-            let filename = path.file_name()?.to_str()?.to_string();
-            let media_type = classify_media(path).unwrap_or("image").to_string();
-            let exif_result = exif::extract_date(path);
-            let (dims, duration_ms, video_creation_time, codec, rotation) = if media_type == "video" {
-                let vm = crate::video_meta::parse_video_meta(path);
-                ((vm.width, vm.height), vm.duration_ms, vm.creation_time, vm.codec, vm.rotation)
-            } else {
-                (get_image_dimensions(path).unwrap_or((None, None)), None, None, None, None)
-            };
-            let file_size = fs::metadata(path).ok().map(|m| m.len() as i64);
-            let (latitude, longitude) = if media_type == "video" {
-                (None, None)
-            } else {
-                match exif::extract_gps(path) {
-                    Some((lat, lon)) => (Some(lat), Some(lon)),
-                    None => (None, None),
-                }
-            };
-            Some(Ok(DiscoveredFile { original_path: path.clone(), id, exif_result, dims, duration_ms, video_creation_time, file_size, filename, media_type, codec, rotation, latitude, longitude }))
+    // Phase 1: files to read. One a row already points at is skipped while its size is the
+    // stored one; a different size means other content.
+    // ponytail: a change that keeps the exact byte count goes unnoticed; compare mtime too if it ever matters
+    let owned: HashMap<PathBuf, Option<i64>> = db.get_all_images()?
+        .into_iter()
+        .map(|img| (root.join(img.file_path), img.file_size))
+        .collect();
+    let checked: Vec<Result<Option<PathBuf>, PathBuf>> = collect_image_paths(root, &mut unreadable)?
+        .into_par_iter()
+        // Opened, not just listed: a file that cannot be read must end up in the report
+        .map(|path| match fs::File::open(&path).and_then(|f| f.metadata()) {
+            // No stored size: nothing says it changed
+            Ok(meta) if owned.get(&path).is_some_and(|size| size.is_none_or(|s| s == meta.len() as i64)) => Ok(None),
+            Ok(_) => Ok(Some(path)),
+            Err(_) => Err(path),
         })
         .collect();
-    let mut discovered: Vec<DiscoveredFile> = Vec::new();
-    for f in found {
-        match f {
-            Ok(new) => discovered.push(new),
-            Err(k) => known.push(k),
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for c in checked {
+        match c {
+            Ok(path) => candidates.extend(path),
+            Err(path) => unreadable.push(path.to_string_lossy().to_string()),
         }
     }
 
-    let relinked = relink_moved_files(archive_path, db, known)?;
+    // Phase 2: parallel hash + metadata. A known hash at a path of its own needs no metadata
+    let started = AtomicUsize::new(0);
+    let read: Vec<Result<FoundFile, PathBuf>> = candidates
+        .par_iter()
+        .map(|path| {
+            on_progress("reading", started.fetch_add(1, Ordering::SeqCst) + 1, candidates.len());
+            let id = compute_image_id(path).map_err(|_| path.clone())?;
+            let is_owned = owned.contains_key(path);
+            if !is_owned && db.image_exists(&id).map_err(|_| path.clone())? {
+                return Ok(FoundFile::Known(id, path.clone()));
+            }
+            let file = read_file(path, id).ok_or_else(|| path.clone())?;
+            Ok(if is_owned { FoundFile::Changed(file) } else { FoundFile::New(file) })
+        })
+        .collect();
+    let (mut known, mut changed, mut discovered) = (Vec::new(), Vec::new(), Vec::new());
+    for r in read {
+        match r {
+            Ok(FoundFile::Known(id, path)) => known.push((id, path)),
+            Ok(FoundFile::Changed(file)) => changed.push(file),
+            Ok(FoundFile::New(file)) => discovered.push(file),
+            Err(path) => unreadable.push(path.to_string_lossy().to_string()),
+        }
+    }
+
+    let content: HashMap<PathBuf, String> = changed.iter().map(|f| (f.original_path.clone(), f.id.clone())).collect();
+    let relinked = relink_replaced_files(archive_path, db, &changed, &content)?
+        + relink_moved_files(archive_path, db, known, &content)?;
+    let refreshed = refresh_changed_files(archive_path, db, changed, &mut discovered)?;
 
     // Phase 3: serial — relocate + thumbnail + DB insert
     let mut added = 0usize;
@@ -136,20 +167,9 @@ pub fn rescan_archive(
         let final_filename = final_path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or(disc.filename);
+            .unwrap_or_else(|| disc.filename.clone());
 
-        let web_path = if disc.media_type == "video" {
-            let full_path = PathBuf::from(&rel_path);
-            if crate::video_meta::is_web_compatible(&disc.codec, &full_path) {
-                Some(rel_path.clone())
-            } else {
-                None
-            }
-        } else if thumbnail::needs_viewer_copy(&final_path) {
-            thumbnail::store_viewer_copy(archive_path, &disc.id, &final_path)
-        } else {
-            None
-        };
+        let web_path = web_path_of(archive_path, &disc, &final_path, &rel_path);
         let thumbnail_path = ensure_thumbnail(archive_path, &disc.id, &final_path);
 
         let new_image = crate::db::image::NewImage {
@@ -187,7 +207,7 @@ pub fn rescan_archive(
     let mut missing = Vec::new();
     for (id, rel_path) in all_paths {
         let abs = Path::new(archive_path).join(&rel_path);
-        if !abs.exists() {
+        if super::is_gone(&abs) {
             let filename = Path::new(&rel_path)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -210,7 +230,159 @@ pub fn rescan_archive(
     let gps_repaired = repair_missing_gps(archive_path, db)?;
 
     let folders_removed = remove_empty_dirs(root)?;
-    Ok(RescanResult { added, missing, repaired, moved, relinked, thumbnailed, previews, folders_removed, gps_repaired })
+    unreadable.sort();
+    Ok(RescanResult { added, missing, repaired, moved, relinked, refreshed, merged, unreadable, thumbnailed, previews, folders_removed, gps_repaired })
+}
+
+/// Everything Archivist stores about a file. `None` if its name is not valid Unicode.
+fn read_file(path: &Path, id: String) -> Option<DiscoveredFile> {
+    let filename = path.file_name()?.to_str()?.to_string();
+    let media_type = classify_media(path).unwrap_or("image").to_string();
+    let exif_result = exif::extract_date(path);
+    let is_video = media_type == "video";
+    let (dims, duration_ms, video_creation_time, codec, rotation) = if is_video {
+        let vm = crate::video_meta::parse_video_meta(path);
+        ((vm.width, vm.height), vm.duration_ms, vm.creation_time, vm.codec, vm.rotation)
+    } else {
+        (get_image_dimensions(path).unwrap_or((None, None)), None, None, None, None)
+    };
+    let file_size = fs::metadata(path).ok().map(|m| m.len() as i64);
+    let (latitude, longitude) = if is_video { None } else { exif::extract_gps(path) }.unzip();
+    Some(DiscoveredFile { original_path: path.to_path_buf(), id, exif_result, dims, duration_ms, video_creation_time, file_size, filename, media_type, codec, rotation, latitude, longitude })
+}
+
+/// Thumbnails and viewer copies deleted from `.archivist/`: forgotten here, made again later.
+fn forget_lost_cache(root: &Path, db: &Database) -> Result<(), AppError> {
+    let images = db.get_all_images()?.into_iter().chain(db.get_trashed_images()?);
+    for cached in images.flat_map(|img| [img.thumbnail_path, img.web_path]).flatten() {
+        if cached.starts_with(".archivist/") && super::is_gone(&root.join(&cached)) {
+            db.forget_cached_file(&cached)?;
+        }
+    }
+    Ok(())
+}
+
+/// Older versions could leave two rows on one file: the user would take one for a spare copy
+/// and trash the only file. The row made from the file's present content stays.
+fn merge_double_rows(root: &Path, db: &Database) -> Result<usize, AppError> {
+    let mut by_path: HashMap<String, Vec<crate::db::image::Image>> = HashMap::new();
+    for img in db.get_all_images()? {
+        by_path.entry(img.file_path.clone()).or_default().push(img);
+    }
+    let mut merged = 0usize;
+    for (rel, mut rows) in by_path {
+        if rows.len() < 2 { continue; }
+        // Unreadable or gone: no way to tell which row is right, leave them
+        let Ok(hash) = compute_image_id(&root.join(&rel)) else { continue };
+        rows.sort_by_key(|img| (img.id != hash, !img.id.starts_with(&hash), img.imported_at.clone()));
+        for extra in &rows[1..] {
+            db.merge_image_rows(&extra.id, &rows[0].id)?;
+            crate::commands::trash::remove_unused_cache(root, extra, db)?;
+            merged += 1;
+        }
+    }
+    Ok(merged)
+}
+
+/// Whether the file a row points at is no longer the one with this hash.
+/// `content`: hash now found at each path whose file changed.
+fn has_lost_its_file(path: &Path, hash: &str, content: &HashMap<PathBuf, String>) -> bool {
+    super::is_gone(path) || content.get(path).is_some_and(|now| now != hash)
+}
+
+fn relative(root: &Path, path: &Path) -> Option<String> {
+    path.strip_prefix(root).ok().map(|p| p.to_string_lossy().to_string())
+}
+
+/// An archived photo now sits where another one was (moved over it, or the two swapped names):
+/// the two rows swap paths. If the other photo is really gone, its row is then reported missing.
+fn relink_replaced_files(
+    archive_path: &str,
+    db: &Database,
+    changed: &[DiscoveredFile],
+    content: &HashMap<PathBuf, String>,
+) -> Result<usize, AppError> {
+    let root = Path::new(archive_path);
+    let mut relinked = 0usize;
+    for file in changed {
+        let Some(owner) = row_at(root, &file.original_path, db)? else { continue };
+        let Some(img) = db.get_image(&file.id)? else { continue };
+        if owner.id == img.id || !has_lost_its_file(&root.join(&img.file_path), &img.id, content) { continue; }
+
+        db.set_image_location(&owner.id, &img.file_path, &img.filename, None)?;
+        db.set_image_location(&img.id, &owner.file_path, &owner.filename, None)?;
+        if let Some((_, rel)) = relocate_if_misplaced(archive_path, &file.original_path, &img.taken_at, &owner.filename) {
+            let name = Path::new(&rel).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(owner.filename);
+            db.set_image_location(&img.id, &rel, &name, None)?;
+        }
+        relinked += 1;
+    }
+    Ok(relinked)
+}
+
+/// The live row pointing at `path`. Rows written on Windows mix `/` and `\\`, so both spellings are tried.
+fn row_at(root: &Path, path: &Path, db: &Database) -> Result<Option<crate::db::image::Image>, AppError> {
+    let Some(rel) = relative(root, path) else { return Ok(None) };
+    if let Some(img) = db.get_live_image_at(&rel)? { return Ok(Some(img)); }
+    let Some((dir, name)) = rel.rsplit_once(std::path::MAIN_SEPARATOR) else { return Ok(None) };
+    db.get_live_image_at(&format!("{dir}/{name}"))
+}
+
+/// Photos edited in place keep their row (groups, favourite, date); what is read from the file
+/// is updated. A path whose row was just relinked elsewhere holds a new photo: added to `discovered`.
+fn refresh_changed_files(
+    archive_path: &str,
+    db: &Database,
+    changed: Vec<DiscoveredFile>,
+    discovered: &mut Vec<DiscoveredFile>,
+) -> Result<usize, AppError> {
+    let root = Path::new(archive_path);
+    let mut refreshed = 0usize;
+    for file in changed {
+        let Some(img) = row_at(root, &file.original_path, db)? else {
+            if !db.image_exists(&file.id)? { discovered.push(file); }
+            continue;
+        };
+        if img.id == file.id && img.file_size == file.file_size { continue; }
+
+        // Cached files are named after the content, so they never replace the ones of a "Keep both" copy
+        let web_path = web_path_of(archive_path, &file, &file.original_path, &img.file_path);
+        let thumbnail_path = ensure_thumbnail(archive_path, &file.id, &file.original_path);
+        db.refresh_image(&crate::db::image::NewImage {
+            id: img.id.clone(),
+            filename: img.filename.clone(),
+            file_path: img.file_path.clone(),
+            taken_at: img.taken_at.clone(),
+            width: file.dims.0.map(|w| w as i32),
+            height: file.dims.1.map(|h| h as i32),
+            file_size: file.file_size,
+            has_exif: file.exif_result.has_exif(),
+            date_source: img.date_source.clone(),
+            thumbnail_path,
+            media_type: file.media_type,
+            duration_ms: file.duration_ms,
+            codec: file.codec,
+            rotation: file.rotation,
+            web_path,
+            latitude: file.latitude,
+            longitude: file.longitude,
+        })?;
+        crate::commands::trash::remove_unused_cache(root, &img, db)?;
+        refreshed += 1;
+    }
+    Ok(refreshed)
+}
+
+/// What the viewer plays or shows instead of the file: the file itself for a playable video,
+/// a new JPEG copy for RAW and HEIC, nothing otherwise.
+fn web_path_of(archive_path: &str, file: &DiscoveredFile, path: &Path, rel: &str) -> Option<String> {
+    if file.media_type == "video" {
+        crate::video_meta::is_web_compatible(&file.codec, path).then(|| rel.to_string())
+    } else if thumbnail::needs_viewer_copy(path) {
+        thumbnail::store_viewer_copy(archive_path, &file.id, path)
+    } else {
+        None
+    }
 }
 
 /// Files whose hash is already in the DB but whose row points to a path that no longer
@@ -219,12 +391,17 @@ pub fn rescan_archive(
 /// would delete the row). Moved files follow the date-folder layout like new ones.
 /// A file whose row still finds its own path is a true duplicate copy and is left alone.
 // ponytail: matches by exact id only; a moved "Keep both" copy (id `hash_name`) still shows as missing.
-fn relink_moved_files(archive_path: &str, db: &Database, known: Vec<(String, PathBuf)>) -> Result<usize, AppError> {
+fn relink_moved_files(
+    archive_path: &str,
+    db: &Database,
+    known: Vec<(String, PathBuf)>,
+    content: &HashMap<PathBuf, String>,
+) -> Result<usize, AppError> {
     let root = Path::new(archive_path);
     let mut relinked = 0usize;
     for (id, path) in known {
         let Some(img) = db.get_image(&id)? else { continue };
-        if root.join(&img.file_path).exists() { continue; }
+        if !has_lost_its_file(&root.join(&img.file_path), &id, content) { continue; }
 
         let filename = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let final_path = relocate_if_misplaced(archive_path, &path, &img.taken_at, &filename)
@@ -255,8 +432,7 @@ struct RegenProgressPayload {
 /// the existing JPEG in place. Used after a thumbnail-generation bugfix
 /// (e.g. EXIF orientation) to fix thumbnails that already exist on disk —
 /// `rescan_archive`'s own thumbnail repair only fills in *missing* ones.
-/// Thumbnail paths are deterministic (`.archivist/thumbnails/{id}.jpg`), so
-/// this never touches the DB. Videos are skipped: their thumbnails are
+/// Each one is written where its row already points, so this never touches the DB. Videos are skipped: their thumbnails are
 /// ffmpeg frame grabs, unaffected by EXIF-orientation bugs.
 // ponytail: no isolated unit test here (needs a `tauri::AppHandle` for the
 // progress emit, which means enabling tauri's "test"/mock_app feature just
@@ -271,9 +447,12 @@ pub fn regenerate_thumbnails(
     db: &Database,
     app: &tauri::AppHandle,
 ) -> Result<RegenerateThumbnailsResult, AppError> {
-    let images: Vec<_> = db.get_all_images()?
+    // Keyed by thumbnail: "Keep both" copies share one, which must be written once. An edited
+    // photo's thumbnail is not named after its id, so the stored path decides.
+    let images: HashMap<String, String> = db.get_all_images()?
         .into_iter()
         .filter(|img| img.media_type == "image")
+        .map(|img| (img.thumbnail_path.unwrap_or_else(|| format!(".archivist/thumbnails/{}.jpg", img.id)), img.file_path))
         .collect();
 
     let thumb_dir = Path::new(archive_path).join(".archivist/thumbnails");
@@ -288,9 +467,9 @@ pub fn regenerate_thumbnails(
 
     let results: Vec<bool> = images
         .par_iter()
-        .map(|img| {
-            let source = Path::new(archive_path).join(&img.file_path);
-            let dest = thumb_dir.join(format!("{}.jpg", img.id));
+        .map(|(thumbnail, file_path)| {
+            let source = Path::new(archive_path).join(file_path);
+            let dest = Path::new(archive_path).join(thumbnail);
             let ok = thumbnail::generate_thumbnail(&source, &dest, &size).is_ok();
 
             let current = counter.fetch_add(1, Ordering::Relaxed) + 1;
@@ -331,25 +510,36 @@ pub fn run_migrations(archive_path: &str, db: &Database) -> Result<(), AppError>
     db.set_setting(BACKFILL_DONE, "1")
 }
 
-fn collect_image_paths(dir: &Path) -> Result<Vec<PathBuf>, AppError> {
+/// Media files of the archive. Fails only if the archive itself cannot be listed: folders inside
+/// it that cannot be read are added to `unreadable` and skipped.
+fn collect_image_paths(root: &Path, unreadable: &mut Vec<String>) -> Result<Vec<PathBuf>, AppError> {
     let mut paths = Vec::new();
-    collect_image_paths_inner(dir, &mut paths)?;
+    collect_image_paths_inner(root, &mut paths, unreadable)?;
+    // Made by Linux at the root of every ext4 disk, closed to users by design: not worth a report
+    let system = root.join("lost+found").to_string_lossy().to_string();
+    unreadable.retain(|path| *path != system);
     Ok(paths)
 }
 
-fn collect_image_paths_inner(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), AppError> {
+fn collect_image_paths_inner(dir: &Path, paths: &mut Vec<PathBuf>, unreadable: &mut Vec<String>) -> Result<(), AppError> {
     let entries = fs::read_dir(dir).map_err(|e| AppError::FileRead {
         path: dir.to_string_lossy().to_string(),
         message: e.to_string(),
     })?;
 
-    for entry in entries.flatten() {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            unreadable.push(dir.to_string_lossy().to_string());
+            continue;
+        };
         let path = entry.path();
         if entry.file_type().is_ok_and(|t| t.is_dir()) { // never follows symlinks (loops)
             let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             // Trashed files must stay put: relocating them would silently restore them
             if dir_name == ".archivist" || dir_name == TRASH_DIR { continue; }
-            collect_image_paths_inner(&path, paths)?;
+            if collect_image_paths_inner(&path, paths, unreadable).is_err() {
+                unreadable.push(path.to_string_lossy().to_string());
+            }
         } else if is_image_file(&path) {
             paths.push(path);
         }
@@ -565,7 +755,7 @@ fn collect_dirs_inner(dir: &Path, dirs: &mut Vec<PathBuf>) -> Result<(), AppErro
         if entry.file_type().is_ok_and(|t| t.is_dir()) { // never follows symlinks (loops)
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if name == ".archivist" || name == TRASH_DIR { continue; }
-            collect_dirs_inner(&path, dirs)?;
+            if collect_dirs_inner(&path, dirs).is_err() { continue; }
             dirs.push(path); // push after recursing = children before parents
         }
     }
