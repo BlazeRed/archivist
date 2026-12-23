@@ -15,7 +15,6 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ProgressBar } from '@/components/ProgressBar';
 import { PathField } from '@/components/PathField';
 import { CheckDates } from '@/components/CheckDates';
 
@@ -28,7 +27,7 @@ export function SettingsPage() {
   const phase = useImportStore((s) => s.phase);
   const isImportActive = phase === 'scanning' || phase === 'analyzing' || phase === 'thumbnailing' || phase === 'importing';
   const { isRescanning, handleRescan } = useRescan();
-  const { isRegenerating, progress: regenProgress, handleRegenerate } = useRegenerateThumbnails();
+  const { isRegenerating, handleRegenerate } = useRegenerateThumbnails();
   const [appVersion, setAppVersion] = useState<string>('');
   const [showImportWarning, setShowImportWarning] = useState(false);
   const [showRegenConfirm, setShowRegenConfirm] = useState(false);
@@ -176,6 +175,7 @@ export function SettingsPage() {
               variant="secondary"
               className="gap-2 w-full"
             >
+              {isRegenerating && <LoaderCircleIcon className="animate-spin size-4" />}
               {isRegenerating ? t('common.loading') : t('settings.regenerateThumbnails')}
             </Button>
 
@@ -186,13 +186,6 @@ export function SettingsPage() {
               </Button>
             )}
           </div>
-
-          {isRegenerating && (
-            <div className="mt-4 max-w-md">
-              <ProgressBar current={regenProgress.current} total={regenProgress.total} currentFile="" phase="thumbnailing" />
-            </div>
-          )}
-
         </div>
 
       </div>

@@ -49,7 +49,13 @@ struct DiscoveredFile {
     longitude: Option<f64>,
 }
 
-pub fn rescan_archive(archive_path: &str, db: &Database) -> Result<RescanResult, AppError> {
+/// `on_progress(step, current, total)`: steps are `reading` (every file), `adding` (new ones),
+/// then `finishing` (repairs, no count).
+pub fn rescan_archive(
+    archive_path: &str,
+    db: &Database,
+    on_progress: impl Fn(&str, usize, usize) + Sync,
+) -> Result<RescanResult, AppError> {
     let root = Path::new(archive_path);
 
     if !root.exists() {
@@ -63,9 +69,11 @@ pub fn rescan_archive(archive_path: &str, db: &Database) -> Result<RescanResult,
 
     // Phase 2: parallel hash + EXIF + dims for new files; known hashes are set aside
     let mut known: Vec<(String, PathBuf)> = Vec::new();
+    let started = AtomicUsize::new(0);
     let found: Vec<Result<DiscoveredFile, (String, PathBuf)>> = candidates
         .par_iter()
         .filter_map(|path| {
+            on_progress("reading", started.fetch_add(1, Ordering::SeqCst) + 1, candidates.len());
             let id = compute_image_id(path).ok()?;
             if db.image_exists(&id).ok()? { return Some(Err((id, path.clone()))); }
             let filename = path.file_name()?.to_str()?.to_string();
@@ -103,7 +111,9 @@ pub fn rescan_archive(archive_path: &str, db: &Database) -> Result<RescanResult,
     let mut added = 0usize;
     let mut moved = 0usize;
 
-    for disc in discovered {
+    let new_files = discovered.len();
+    for (i, disc) in discovered.into_iter().enumerate() {
+        on_progress("adding", i + 1, new_files);
         let has_exif = disc.exif_result.has_exif();
         // `video_creation_time` is None for photos
         let (taken_at, date_source) = exif::resolve_date(&disc.exif_result, disc.video_creation_time);
@@ -163,6 +173,8 @@ pub fn rescan_archive(archive_path: &str, db: &Database) -> Result<RescanResult,
         db.insert_image(&new_image)?;
         added += 1;
     }
+
+    on_progress("finishing", 0, 0);
 
     // Detect (but never auto-delete) DB entries whose file is gone from disk.
     // Deletion requires explicit user confirmation via `remove_missing_images`.
@@ -635,7 +647,7 @@ mod tests {
         db.add_image_to_group(&id, group).unwrap();
         db.set_image_favourite(&id, true).unwrap();
 
-        let result = rescan_archive(&archive_path, &db).unwrap();
+        let result = rescan_archive(&archive_path, &db, |_, _, _| {}).unwrap();
 
         assert_eq!((result.relinked, result.added), (1, 0));
         assert!(result.missing.is_empty());
@@ -671,11 +683,27 @@ mod tests {
             fs::create_dir_all(archive_dir.path().join(dir)).unwrap();
         }
 
-        let result = rescan_archive(&archive_path, &db).unwrap();
+        let result = rescan_archive(&archive_path, &db, |_, _, _| {}).unwrap();
 
         assert_eq!(result.folders_removed, 3); // 05 - May, then 2023, No Date
         assert!(archive_dir.path().join("Da sistemare").exists());
         assert!(archive_dir.path().join("2024/Viaggio").exists());
+    }
+
+    #[test]
+    fn rescan_reports_each_step() {
+        let archive_dir = tempfile::tempdir().unwrap();
+        let archive_path = archive_dir.path().to_str().unwrap().to_string();
+        let db = Database::new(&archive_dir.path().join(".archivist/archivist.db")).unwrap();
+        image::DynamicImage::new_rgb8(8, 8).save(archive_dir.path().join("new.png")).unwrap();
+
+        let steps = std::sync::Mutex::new(Vec::new());
+        rescan_archive(&archive_path, &db, |step, current, total| {
+            steps.lock().unwrap().push((step.to_string(), current, total));
+        }).unwrap();
+
+        let expected = [("reading", 1, 1), ("adding", 1, 1), ("finishing", 0, 0)].map(|(s, c, t)| (s.to_string(), c, t));
+        assert_eq!(steps.into_inner().unwrap(), expected);
     }
 
     #[test]
@@ -686,7 +714,7 @@ mod tests {
 
         db.insert_image(&ghost_image("ghost")).unwrap();
 
-        let result = rescan_archive(&archive_path, &db).unwrap();
+        let result = rescan_archive(&archive_path, &db, |_, _, _| {}).unwrap();
 
         assert_eq!(result.missing.len(), 1);
         assert_eq!(result.missing[0].id, "ghost");

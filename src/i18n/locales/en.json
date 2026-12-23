@@ -177,6 +177,15 @@
     "archiveManagement": "Archive Management",
     "rescanArchive": "Rescan archive",
     "rescanArchiveDesc": "Finds new files and repairs missing dates, thumbnails and GPS locations",
+    "regenThumbnailsRunning": "Regenerating thumbnails…",
+    "rescanRunning": "Rescanning archive…",
+    "rescanDone": "Rescan complete",
+    "rescanStep": {
+      "searching": "Looking for files…",
+      "reading": "Checking file {{current}} of {{total}}",
+      "adding": "Adding new file {{current}} of {{total}}",
+      "finishing": "Repairing dates, thumbnails and locations…"
+    },
     "rescanFound": "Found {{count}} new images",
     "rescanRepaired": "Fixed dates for {{count}} images",
     "rescanMoved": "Relocated {{count}} misplaced images",
@@ -276,6 +285,7 @@
     "empty": "The trash is empty. Archivist never deletes files: to free space, delete them by hand from the Trash folder in your archive."
   },
   "dates": {
+    "checking": "Checking dates…",
     "check": "Check dates",
     "checkDesc": "Reads the dates again from the files and shows the ones that look wrong. Nothing changes until you confirm.",
     "allRight": "All dates are right",

@@ -2,11 +2,10 @@ import { useState } from 'react';
 import { ArrowRightIcon, LoaderCircleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useTimelineStore } from '../stores/timelineStore';
 import { formatTaken } from './ImageMetadata';
-import { ProgressBar } from './ProgressBar';
+import { invokeWithProgress } from '@/lib/progressToast';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -20,28 +19,37 @@ interface DateChange {
   moves: boolean;
 }
 
+const TOAST_ID = 'check-dates';
+
 /** Re-reads the dates of the archive and shows the wrong ones. Nothing changes until the user confirms. */
 export function CheckDates({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
-  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [changes, setChanges] = useState<DateChange[] | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [applying, setApplying] = useState(false);
 
   const check = async () => {
-    setProgress({ current: 0, total: 0 });
-    const unlisten = await listen<{ current: number; total: number }>('check_dates_progress', (e) =>
-      setProgress((prev) => ({ current: Math.max(prev?.current ?? 0, e.payload.current), total: e.payload.total })));
+    setChecking(true);
     try {
-      const found = await invoke<DateChange[]>('check_dates');
+      const found = await invokeWithProgress<DateChange[]>({
+        command: 'check_dates',
+        event: 'check_dates_progress',
+        id: TOAST_ID,
+        title: t('dates.checking'),
+        start: t('common.loading'),
+        describe: ({ current, total }) => t('settings.rescanStep.reading', { current, total }),
+      });
       setExcluded(new Set());
-      if (found.length === 0) toast.success(t('dates.allRight'));
-      else setChanges(found);
+      if (found.length === 0) toast.success(t('dates.allRight'), { id: TOAST_ID, description: null });
+      else {
+        toast.dismiss(TOAST_ID); // the dialog is the outcome
+        setChanges(found);
+      }
     } catch (e) {
-      toast.error(t('dates.error', { error: String(e) }));
+      toast.error(t('dates.error', { error: String(e) }), { id: TOAST_ID, description: null });
     } finally {
-      unlisten();
-      setProgress(null);
+      setChecking(false);
     }
   };
 
@@ -69,16 +77,11 @@ export function CheckDates({ disabled }: { disabled: boolean }) {
 
   return (
     <div>
-      <Button onClick={check} disabled={disabled || progress !== null} variant="secondary" className="gap-2 w-full">
-        {progress !== null && <LoaderCircleIcon className="animate-spin size-4" />}
+      <Button onClick={check} disabled={disabled || checking} variant="secondary" className="gap-2 w-full">
+        {checking && <LoaderCircleIcon className="animate-spin size-4" />}
         {t('dates.check')}
       </Button>
       <p className="mt-1 text-[11px] text-muted-foreground">{t('dates.checkDesc')}</p>
-      {progress !== null && progress.total > 0 && (
-        <div className="mt-3">
-          <ProgressBar current={progress.current} total={progress.total} currentFile="" phase="analyzing" />
-        </div>
-      )}
 
       <Dialog open={changes !== null} onOpenChange={(open) => { if (!open && !applying) setChanges(null); }}>
         <DialogContent className="sm:max-w-2xl">
@@ -101,7 +104,10 @@ export function CheckDates({ disabled }: { disabled: boolean }) {
           </ul>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setChanges(null)} disabled={applying}>{t('common.cancel')}</Button>
-            <Button onClick={apply} disabled={applying || chosen.length === 0}>{t('dates.apply', { count: chosen.length })}</Button>
+            <Button onClick={apply} disabled={applying || chosen.length === 0}>
+              {applying && <LoaderCircleIcon className="animate-spin size-4" />}
+              {t('dates.apply', { count: chosen.length })}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

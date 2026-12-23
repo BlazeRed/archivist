@@ -222,7 +222,7 @@ mod tests {
         // A stray file dropped into Trash must not be imported either
         fs::write(dir.path().join("Trash/stray.jpg"), b"other").unwrap();
 
-        let result = crate::commands::rescan_archive(&archive, &db).unwrap();
+        let result = crate::commands::rescan_archive(&archive, &db, |_, _, _| {}).unwrap();
 
         assert_eq!(result.added, 0);
         assert!(result.missing.is_empty());

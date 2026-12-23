@@ -215,14 +215,18 @@ async fn export_group(
 
 #[tauri::command]
 async fn rescan_archive(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<commands::RescanResult, error::AppError> {
+    use tauri::Emitter;
     let archive_path = state.get_archive_path().ok_or_else(|| error::AppError::ArchiveNotFound {
         path: "No archive path set".to_string(),
     })?;
     let db = state.db();
     tauri::async_runtime::spawn_blocking(move || {
-        commands::rescan_archive(&archive_path, &*db)
+        commands::rescan_archive(&archive_path, &*db, |step, current, total| {
+            let _ = app.emit("rescan_progress", serde_json::json!({ "step": step, "current": current, "total": total }));
+        })
     })
     .await
     .map_err(|e| error::AppError::Internal { message: e.to_string() })?

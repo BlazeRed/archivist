@@ -177,6 +177,15 @@
     "archiveManagement": "Gestione archivio",
     "rescanArchive": "Riscansiona archivio",
     "rescanArchiveDesc": "Trova nuovi file e ripara date, miniature e posizioni GPS mancanti",
+    "regenThumbnailsRunning": "Rigenerazione miniature in corso…",
+    "rescanRunning": "Riscansione in corso…",
+    "rescanDone": "Riscansione completata",
+    "rescanStep": {
+      "searching": "Cerco i file…",
+      "reading": "Controllo il file {{current}} di {{total}}",
+      "adding": "Aggiungo il nuovo file {{current}} di {{total}}",
+      "finishing": "Sistemo date, miniature e posizioni…"
+    },
     "rescanFound": "Trovate {{count}} nuove immagini",
     "rescanRepaired": "Date corrette per {{count}} immagini",
     "rescanMoved": "Spostate {{count}} immagini fuori posto",
@@ -276,6 +285,7 @@
     "empty": "Il cestino è vuoto. Archivist non cancella mai i file: per liberare spazio, eliminali a mano dalla cartella Trash del tuo archivio."
   },
   "dates": {
+    "checking": "Controllo delle date in corso…",
     "check": "Controlla le date",
     "checkDesc": "Rilegge le date dai file e mostra quelle che sembrano sbagliate. Non cambia nulla finché non confermi.",
     "allRight": "Tutte le date sono corrette",
