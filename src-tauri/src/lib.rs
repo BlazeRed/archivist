@@ -474,6 +474,13 @@ fn get_image_locations(state: tauri::State<'_, Arc<AppState>>) -> Result<Vec<com
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // WebKitGTK's OpenGL video sink shows a solid green picture on some NVIDIA setups (sound is fine).
+    // Turned off for videos only; must run before any thread starts. A value set by the user wins.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_GST_DISABLE_GL_SINK").is_none() {
+        std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1");
+    }
+
     // In-memory until an archive is opened (init_archive swaps in the archive's own DB):
     // nothing is written to a shared temp path before then
     let app_state = Arc::new(
