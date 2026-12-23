@@ -296,6 +296,8 @@ export function ImportPage() {
                     disabled={!createGroup}
                     aria-label={t('import.groupName')}
                     placeholder={t('import.groupName')}
+                    // Card and field share the same fill: the border sets it apart, as in PathField
+                    className="border border-border"
                   />
                 </div>
               )}
