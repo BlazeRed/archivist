@@ -114,6 +114,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
   const [failedSrc, setFailedSrc] = useState(''); // URL the WebView could not draw
   const [playing, setPlaying] = useState(false);
   const [transcoding, setTranscoding] = useState(false);
+  const [failedVideoId, setFailedVideoId] = useState(''); // video ffmpeg could not convert
 
   const archivePath = trimArchivePath(config.archive_path);
 
@@ -123,6 +124,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
     setImgSrc('');
     setPlaying(false);
     setTranscoding(false);
+    setFailedVideoId('');
   }, [previewImage?.id]);
 
   // Rebuild src URL when the playable path or archive changes (without resetting playing)
@@ -143,6 +145,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
   }, [previewImage?.id, previewImage?.web_path, previewImage?.file_path, archivePath]);
 
   const failed = imgSrc !== '' && failedSrc === imgSrc;
+  const videoFailed = failedVideoId === previewImage.id && !transcoding;
   const thumbSrc = getThumbnailUrl(archivePath, previewImage?.thumbnail_path, thumbnailCacheBust);
 
   const handlePlay = async () => {
@@ -162,6 +165,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
       if (isTranscodeCancelled(e)) { toast.dismiss(transcodeToastId(previewImage.id)); return; }
       console.error('[transcode] failed:', e);
       toast.error(t('preview.transcodeError'), { id: transcodeToastId(previewImage.id) });
+      setFailedVideoId(previewImage.id);
     } finally {
       setTranscoding(false);
     }
@@ -203,7 +207,12 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
           </div>
         )}
         {/* Video: not transcoding, not playing — thumbnail + play button */}
-        {previewImage.media_type === 'video' && !transcoding && !playing && (
+        {videoFailed && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <NoPreview filename={previewImage.filename} />
+          </div>
+        )}
+        {previewImage.media_type === 'video' && !transcoding && !playing && !videoFailed && (
           <div className="absolute inset-0 flex items-center justify-center">
             {thumbSrc && (
               <img src={thumbSrc} alt="" className="absolute inset-0 w-full h-full object-contain" />
@@ -381,14 +390,20 @@ export function Spinner() {
 // Same list as RAW_EXTENSIONS in raw.rs
 const RAW_FILE = /\.(dng|cr2|cr3|nef|arw|raf)$/i;
 
-/** Shown in place of a photo the WebView cannot draw: says why, so the photo does not look broken. */
+// Camcorder videos (AVCHD): the ffmpeg bundled on Linux crashes on them
+const AVCHD_FILE = /\.(mts|m2ts)$/i;
+
+/** Shown in place of a photo or video that cannot be drawn: says why, so the file does not look broken. */
 export function NoPreview({ filename }: { filename: string }) {
   const { t } = useTranslation();
+  const reason = RAW_FILE.test(filename) ? 'preview.unavailableRaw'
+    : AVCHD_FILE.test(filename) ? 'preview.unavailableAvchd'
+    : 'preview.unavailableOther';
   return (
     <div role="status" className="flex max-w-md flex-col items-center gap-2 px-14 text-center text-muted-foreground">
       <ImageOffIcon className="size-8 opacity-60" strokeWidth={1.5} />
       <p className="text-sm font-semibold text-foreground">{t('preview.unavailableTitle')}</p>
-      <p className="text-xs">{t(RAW_FILE.test(filename) ? 'preview.unavailableRaw' : 'preview.unavailableOther')}</p>
+      <p className="text-xs">{t(reason)}</p>
     </div>
   );
 }

@@ -106,6 +106,7 @@
   "preview": {
     "unavailableTitle": "Anteprima non disponibile",
     "unavailableRaw": "Archivist non è riuscito a ricavare un'anteprima da questo file RAW. Non significa che la foto sia danneggiata: alcune fotocamere non salvano un'anteprima visualizzabile. Per vederla, usa il pulsante “Cartella” e apri il file con un programma che supporta i RAW.",
+    "unavailableAvchd": "Archivist non riesce a riprodurre questo video da videocamera (MTS/M2TS) su questo computer. Non significa che il video sia danneggiato: il file è conservato nell'archivio. Per vederlo, usa il pulsante “Cartella” e aprilo con un altro programma, per esempio VLC.",
     "unavailableOther": "Archivist non può mostrare qui questo file. Il formato potrebbe non essere supportato, oppure il file è stato spostato o danneggiato. Usa il pulsante “Cartella” per trovarlo e aprirlo con un altro programma.",
     "empty": "Seleziona un'immagine per l'anteprima",
     "expand": "Apri anteprima completa",

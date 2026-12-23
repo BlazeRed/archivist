@@ -51,6 +51,7 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
   const [imgSrc, setImgSrc] = useState('');
   const [failedSrc, setFailedSrc] = useState(''); // URL the WebView could not draw
   const [transcoding, setTranscoding] = useState(false);
+  const [failedVideoId, setFailedVideoId] = useState(''); // video ffmpeg could not convert
   const [infoOpen, setInfoOpen] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -62,12 +63,14 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
 
   const archivePath = trimArchivePath(config.archive_path);
   const failed = imgSrc !== '' && failedSrc === imgSrc;
+  const videoFailed = failedVideoId === image.id && !transcoding;
 
   // Reset when the image changes
   useEffect(() => {
     setImageLoaded(false);
     setImgSrc('');
     setTranscoding(false);
+    setFailedVideoId('');
   }, [image.id]);
 
   // Rebuild URL when web_path updates (without resetting transcoding)
@@ -103,6 +106,7 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
       if (cancelled) return;
       console.error('[transcode] detail failed:', e);
       toast.error(t('preview.transcodeError'), { id: transcodeToastId(image.id) });
+      setFailedVideoId(image.id);
     }).finally(() => {
       if (!cancelled) setTranscoding(false);
     });
@@ -192,13 +196,14 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
             className={cn('pointer-events-auto max-w-full max-h-full object-contain shadow-float dark:shadow-none transition-opacity duration-200', imageLoaded ? 'opacity-100' : 'opacity-0')}
           />
         )}
-        {image.media_type === 'video' && (transcoding || !imgSrc) && (
+        {videoFailed && <NoPreview filename={image.filename} />}
+        {image.media_type === 'video' && !videoFailed && (transcoding || !imgSrc) && (
           <div className="flex flex-col items-center gap-2 text-muted-foreground text-sm text-center px-6">
             <Spinner />
             {transcoding && <span>{t('preview.transcoding')}</span>}
           </div>
         )}
-        {image.media_type === 'video' && !transcoding && imgSrc && (
+        {image.media_type === 'video' && !videoFailed && !transcoding && imgSrc && (
           <video
             controls
             autoPlay

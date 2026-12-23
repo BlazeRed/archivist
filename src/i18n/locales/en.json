@@ -106,6 +106,7 @@
   "preview": {
     "unavailableTitle": "Preview not available",
     "unavailableRaw": "Archivist could not get a preview from this RAW file. This does not mean the photo is damaged: some cameras do not save a preview that can be shown. To see it, use the “Folder” button and open the file with a program that supports RAW.",
+    "unavailableAvchd": "Archivist cannot play this camcorder video (MTS/M2TS) on this computer. This does not mean the video is damaged: the file is kept in the archive. To watch it, use the “Folder” button and open it with another program, such as VLC.",
     "unavailableOther": "Archivist cannot show this file here. Its format may not be supported, or the file may have been moved or damaged. Use the “Folder” button to find it and open it with another program.",
     "empty": "Select an image to preview",
     "expand": "Open full preview",
