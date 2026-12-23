@@ -17,6 +17,7 @@ type RescanResult = {
   moved: number;
   relinked: number;
   thumbnailed: number;
+  previews: number;
   folders_removed: number;
   gps_repaired: number;
 };
@@ -52,6 +53,7 @@ export function useRescan() {
       if (result.moved > 0)           msg += ` · ${t('settings.rescanMoved',          { count: result.moved })}`;
       if (result.relinked > 0)        msg += ` · ${t('settings.rescanRelinked',       { count: result.relinked })}`;
       if (result.thumbnailed > 0)     msg += ` · ${t('settings.rescanThumbnailed',    { count: result.thumbnailed })}`;
+      if (result.previews > 0)        msg += ` · ${t('settings.rescanPreviews',       { count: result.previews })}`;
       if (result.folders_removed > 0) msg += ` · ${t('settings.rescanFoldersRemoved', { count: result.folders_removed })}`;
       if (result.gps_repaired > 0)    msg += ` · ${t('settings.rescanGpsRepaired',    { count: result.gps_repaired })}`;
       toast.success(t('settings.rescanDone'), { id: TOAST_ID, description: msg });

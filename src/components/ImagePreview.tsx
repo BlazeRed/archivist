@@ -136,7 +136,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
       });
       return () => { cancelled = true; };
     }
-    // RAW photos have a viewable copy in web_path: the WebView cannot draw the file itself
+    // RAW and HEIC photos have a viewable copy in web_path: the WebView cannot draw the file itself
     const url = convertFileSrc(`${archivePath}/${previewImage.web_path ?? previewImage.file_path}`);
     const id = requestAnimationFrame(() => setImgSrc(url));
     return () => cancelAnimationFrame(id);

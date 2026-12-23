@@ -3,6 +3,7 @@ pub mod error;
 pub mod state;
 pub mod exif;
 pub mod ffmpeg;
+pub mod heif;
 pub mod hasher;
 pub mod raw;
 pub mod sidecar;

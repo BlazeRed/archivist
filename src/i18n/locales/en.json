@@ -187,6 +187,7 @@
       "searching": "Looking for files…",
       "reading": "Checking file {{current}} of {{total}}",
       "adding": "Adding new file {{current}} of {{total}}",
+      "previews": "Creating preview {{current}} of {{total}}",
       "finishing": "Repairing dates, thumbnails and locations…"
     },
     "rescanFound": "Found {{count}} new images",
@@ -195,6 +196,7 @@
     "rescanRelinked": "Found {{count}} moved images again",
     "archiveOpenError": "Could not open the archive",
     "rescanThumbnailed": "Generated {{count}} missing thumbnails",
+    "rescanPreviews": "{{count}} missing previews created",
     "rescanFoldersRemoved": "Deleted {{count}} empty folders",
     "rescanGpsRepaired": "Recovered location data for {{count}} images",
     "rescanError": "Error: {{error}}",

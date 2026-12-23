@@ -383,6 +383,27 @@ impl super::Database {
         Ok(rows)
     }
 
+    /// Live photos without a viewer copy: (id, file_path). The caller keeps the formats that need one.
+    pub fn get_photos_without_web_path(&self) -> Result<Vec<(String, String)>, super::AppError> {
+        let conn = self.connection();
+        let mut stmt = conn.prepare(
+            "SELECT id, file_path FROM images WHERE media_type='image' AND web_path IS NULL AND trashed_at IS NULL"
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Fills the size of a photo that has none.
+    pub fn fill_image_size(&self, id: &str, width: u32, height: u32) -> Result<(), super::AppError> {
+        self.connection().execute(
+            "UPDATE images SET width = ?1, height = ?2 WHERE id = ?3 AND width IS NULL",
+            rusqlite::params![width, height, id],
+        )?;
+        Ok(())
+    }
+
     pub fn update_web_path(&self, id: &str, web_path: &str) -> Result<(), super::AppError> {
         let conn = self.connection();
         conn.execute(

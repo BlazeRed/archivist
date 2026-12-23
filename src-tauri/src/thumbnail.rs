@@ -46,7 +46,7 @@ impl ThumbnailSize {
     }
 }
 
-/// Decodes a photo the right way up: the embedded preview for RAW, ffmpeg for AVIF.
+/// Decodes a photo the right way up: the embedded preview for RAW, ffmpeg for HEIC and AVIF.
 fn open_upright(path: &Path) -> Result<DynamicImage, AppError> {
     let failed = |message: String| AppError::FileRead {
         path: path.to_string_lossy().to_string(),
@@ -54,6 +54,8 @@ fn open_upright(path: &Path) -> Result<DynamicImage, AppError> {
     };
     let img = if crate::raw::is_raw(path) {
         crate::raw::embedded_jpeg(path).ok_or_else(|| failed("no embedded preview".into()))?
+    } else if crate::heif::is_heif(path) {
+        crate::heif::decode(path).ok_or_else(|| failed("ffmpeg could not decode it".into()))?
     } else if is_avif(path) {
         decode_with_ffmpeg(path).ok_or_else(|| failed("ffmpeg could not decode it".into()))?
     } else {
@@ -76,10 +78,20 @@ fn decode_with_ffmpeg(path: &Path) -> Option<DynamicImage> {
     image::load_from_memory_with_format(&output.stdout, ImageFormat::Png).ok()
 }
 
-/// Browser-viewable copy of a RAW photo's preview, for the preview card and the viewer.
+/// Photos the WebView cannot draw: they need a JPEG copy to be seen.
+pub fn needs_viewer_copy(path: &Path) -> bool {
+    crate::raw::is_raw(path) || crate::heif::is_heif(path)
+}
+
+/// Where the viewer copy of a photo goes, relative to the archive.
+pub fn viewer_copy_path(id: &str) -> String {
+    format!(".archivist/web/{id}.jpg")
+}
+
+/// Browser-viewable copy of a RAW or HEIC photo, for the preview card and the viewer.
 /// Returns its path relative to the archive (stored as `web_path`), or None if there is none.
-pub fn store_raw_preview(archive_path: &str, id: &str, source_path: &Path) -> Option<String> {
-    let rel = format!(".archivist/web/{id}.jpg");
+pub fn store_viewer_copy(archive_path: &str, id: &str, source_path: &Path) -> Option<String> {
+    let rel = viewer_copy_path(id);
     let dest = Path::new(archive_path).join(&rel);
     std::fs::create_dir_all(dest.parent()?).ok()?;
     let img = open_upright(source_path).ok()?;

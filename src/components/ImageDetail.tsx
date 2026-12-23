@@ -81,7 +81,7 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
       });
       return () => { cancelled = true; };
     }
-    // RAW photos have a viewable copy in web_path: the WebView cannot draw the file itself
+    // RAW and HEIC photos have a viewable copy in web_path: the WebView cannot draw the file itself
     const url = convertFileSrc(`${archivePath}/${image.web_path ?? image.file_path}`);
     const id = requestAnimationFrame(() => setImgSrc(url));
     return () => cancelAnimationFrame(id);

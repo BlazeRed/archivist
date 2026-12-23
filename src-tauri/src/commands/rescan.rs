@@ -21,6 +21,8 @@ pub struct RescanResult {
     /// Known files found at a new path (moved by the user): their rows now point there
     pub relinked: usize,
     pub thumbnailed: usize,
+    /// Viewer copies created for archived RAW and HEIC photos
+    pub previews: usize,
     pub folders_removed: usize,
     pub gps_repaired: usize,
 }
@@ -50,7 +52,7 @@ struct DiscoveredFile {
 }
 
 /// `on_progress(step, current, total)`: steps are `reading` (every file), `adding` (new ones),
-/// then `finishing` (repairs, no count).
+/// `previews` (missing viewer copies), then `finishing` (other repairs, no count).
 pub fn rescan_archive(
     archive_path: &str,
     db: &Database,
@@ -131,7 +133,6 @@ pub fn rescan_archive(
             (disc.original_path.clone(), rel)
         };
 
-        let thumbnail_path = ensure_thumbnail(archive_path, &disc.id, &final_path);
         let final_filename = final_path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -144,11 +145,12 @@ pub fn rescan_archive(
             } else {
                 None
             }
-        } else if crate::raw::is_raw(&final_path) {
-            thumbnail::store_raw_preview(archive_path, &disc.id, &final_path)
+        } else if thumbnail::needs_viewer_copy(&final_path) {
+            thumbnail::store_viewer_copy(archive_path, &disc.id, &final_path)
         } else {
             None
         };
+        let thumbnail_path = ensure_thumbnail(archive_path, &disc.id, &final_path);
 
         let new_image = crate::db::image::NewImage {
             id: disc.id,
@@ -173,6 +175,9 @@ pub fn rescan_archive(
         db.insert_image(&new_image)?;
         added += 1;
     }
+
+    // Before the thumbnails, which are then made from these copies
+    let previews = repair_missing_viewer_copies(archive_path, db, &on_progress)?;
 
     on_progress("finishing", 0, 0);
 
@@ -205,7 +210,7 @@ pub fn rescan_archive(
     let gps_repaired = repair_missing_gps(archive_path, db)?;
 
     let folders_removed = remove_empty_dirs(root)?;
-    Ok(RescanResult { added, missing, repaired, moved, relinked, thumbnailed, folders_removed, gps_repaired })
+    Ok(RescanResult { added, missing, repaired, moved, relinked, thumbnailed, previews, folders_removed, gps_repaired })
 }
 
 /// Files whose hash is already in the DB but whose row points to a path that no longer
@@ -362,6 +367,10 @@ fn ensure_thumbnail(archive_root: &str, image_id: &str, image_path: &Path) -> Op
         return Some(rel);
     }
 
+    // Quicker than decoding the RAW or HEIC again
+    let viewer_copy = Path::new(archive_root).join(thumbnail::viewer_copy_path(image_id));
+    let image_path = if viewer_copy.exists() { viewer_copy.as_path() } else { image_path };
+
     let size = ThumbnailSize::medium();
     if classify_media(image_path) == Some("video") {
         match thumbnail::generate_video_thumbnail(image_path, &thumb_abs, &size) {
@@ -374,6 +383,39 @@ fn ensure_thumbnail(archive_root: &str, image_id: &str, image_path: &Path) -> Op
             Err(_) => None,
         }
     }
+}
+
+/// RAW and HEIC photos archived before Archivist could show them.
+fn repair_missing_viewer_copies(
+    archive_path: &str,
+    db: &Database,
+    on_progress: &(impl Fn(&str, usize, usize) + Sync),
+) -> Result<usize, AppError> {
+    let missing: Vec<(String, PathBuf)> = db.get_photos_without_web_path()?
+        .into_iter()
+        .map(|(id, rel)| (id, Path::new(archive_path).join(rel)))
+        .filter(|(_, path)| thumbnail::needs_viewer_copy(path) && path.exists())
+        .collect();
+
+    let started = AtomicUsize::new(0);
+    let copies: Vec<(&String, &PathBuf, String)> = missing
+        .par_iter()
+        .filter_map(|(id, path)| {
+            on_progress("previews", started.fetch_add(1, Ordering::SeqCst) + 1, missing.len());
+            Some((id, path, thumbnail::store_viewer_copy(archive_path, id, path)?))
+        })
+        .collect();
+
+    for (id, path, web_path) in &copies {
+        db.update_web_path(id, web_path)?;
+        // The copy of a HEIC is full size; the one of a RAW is often smaller than the photo
+        if crate::heif::is_heif(path) {
+            if let Ok((width, height)) = image::image_dimensions(Path::new(archive_path).join(web_path)) {
+                db.fill_image_size(id, width, height)?;
+            }
+        }
+    }
+    Ok(copies.len())
 }
 
 fn repair_missing_thumbnails(archive_path: &str, db: &Database) -> Result<usize, AppError> {
@@ -704,6 +746,26 @@ mod tests {
 
         let expected = [("reading", 1, 1), ("adding", 1, 1), ("finishing", 0, 0)].map(|(s, c, t)| (s.to_string(), c, t));
         assert_eq!(steps.into_inner().unwrap(), expected);
+    }
+
+    #[test]
+    fn rescan_creates_missing_viewer_copies() {
+        let archive_dir = tempfile::tempdir().unwrap();
+        let archive_path = archive_dir.path().to_str().unwrap().to_string();
+        let db = Database::new(&archive_dir.path().join(".archivist/archivist.db")).unwrap();
+        // A RAW is anything with a JPEG inside
+        let mut raw = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(64, 48).write_to(&mut raw, image::ImageFormat::Jpeg).unwrap();
+        fs::write(archive_dir.path().join("old.nef"), raw.into_inner()).unwrap();
+        let id = compute_image_id(&archive_dir.path().join("old.nef")).unwrap();
+        db.insert_image(&NewImage { file_path: "old.nef".into(), filename: "old.nef".into(), ..ghost_image(&id) }).unwrap();
+
+        let result = rescan_archive(&archive_path, &db, |_, _, _| {}).unwrap();
+
+        assert_eq!(result.previews, 1);
+        let web_path = db.get_image(&id).unwrap().unwrap().web_path.unwrap();
+        assert!(archive_dir.path().join(web_path).exists());
+        assert_eq!(rescan_archive(&archive_path, &db, |_, _, _| {}).unwrap().previews, 0);
     }
 
     #[test]

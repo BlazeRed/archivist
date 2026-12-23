@@ -187,6 +187,7 @@
       "searching": "Cerco i file…",
       "reading": "Controllo il file {{current}} di {{total}}",
       "adding": "Aggiungo il nuovo file {{current}} di {{total}}",
+      "previews": "Creo l'anteprima {{current}} di {{total}}",
       "finishing": "Sistemo date, miniature e posizioni…"
     },
     "rescanFound": "Trovate {{count}} nuove immagini",
@@ -195,6 +196,7 @@
     "rescanRelinked": "Ritrovate {{count}} immagini spostate",
     "archiveOpenError": "Impossibile aprire l'archivio",
     "rescanThumbnailed": "Generate {{count}} miniature mancanti",
+    "rescanPreviews": "Create {{count}} anteprime mancanti",
     "rescanFoldersRemoved": "Eliminate {{count}} cartelle vuote",
     "rescanGpsRepaired": "Recuperata posizione per {{count}} immagini",
     "rescanError": "Errore: {{error}}",

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::{exif, hasher, thumbnail, error::AppError};
 use crate::db::image::NewImage;
 use crate::raw::{is_raw, RAW_EXTENSIONS};
+use crate::thumbnail::{needs_viewer_copy, store_viewer_copy};
 
 const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "tiff", "tif", "bmp", "heic", "heif", "avif"];
 const SUPPORTED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp", "mpg", "mpeg", "wmv", "vob", "flv", "mts", "m2ts"];
@@ -606,8 +607,8 @@ fn import_one(
     let web_path = if p.image.media_type == "video" {
         let compat = crate::video_meta::is_web_compatible(&p.image.codec, &p.dest_path);
         if compat { Some(relative_path.clone()) } else { None }
-    } else if is_raw(&p.dest_path) {
-        crate::thumbnail::store_raw_preview(archive_path, &p.entry_id, &p.dest_path)
+    } else if needs_viewer_copy(&p.dest_path) {
+        store_viewer_copy(archive_path, &p.entry_id, &p.dest_path)
     } else {
         None
     };
