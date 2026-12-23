@@ -25,6 +25,5 @@ dist-ssr
 
 # Tauri/Rust
 src-tauri/target
-src-tauri/Cargo.lock
 *.exe
 *.app

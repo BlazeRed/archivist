@@ -60,5 +60,5 @@ jobs:
           releaseName: "Archivist ${{ github.ref_name }}"
           releaseBody: "See the assets below to download this version."
           releaseDraft: true
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           args: ${{ matrix.args }}
