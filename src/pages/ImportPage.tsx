@@ -10,6 +10,7 @@ import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { useUIStore } from '../stores/uiStore';
 import { isBusyPhase, isFolderSource, selectGroupName, useImportStore } from '../stores/importStore';
 import { useGroupUIStore } from '../stores/groupUIStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
@@ -28,6 +29,7 @@ const samePath = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/
 
 function DropZone({
   isDragging,
+  disabled,
   onSelectFolder,
   onSelectFile,
   dragLabel,
@@ -37,6 +39,7 @@ function DropZone({
   fileLabel,
 }: {
   isDragging: boolean;
+  disabled: boolean;
   onSelectFolder: () => void;
   onSelectFile: () => void;
   dragLabel: string;
@@ -66,11 +69,11 @@ function DropZone({
 
       {!isDragging && (
         <div className="flex gap-2 px-4 pb-4">
-          <Button variant="secondary" size="sm" onClick={onSelectFolder} className="flex-1">
+          <Button variant="secondary" size="sm" onClick={onSelectFolder} disabled={disabled} className="flex-1">
             <FolderIcon />
             {folderLabel}
           </Button>
-          <Button variant="secondary" size="sm" onClick={onSelectFile} className="flex-1">
+          <Button variant="secondary" size="sm" onClick={onSelectFile} disabled={disabled} className="flex-1">
             <FileIcon />
             {fileLabel}
           </Button>
@@ -123,7 +126,8 @@ export function ImportPage() {
 
   const isBusy = isBusyPhase(phase);
   // Paths stay on screen after the import as a record of what went where
-  const pathsLocked = isBusy || phase === 'complete';
+  const archiveLocked = useUIStore((s) => s.archiveTask !== null);
+  const pathsLocked = isBusy || archiveLocked || phase === 'complete';
 
   // Destination defaults to the open archive
   useEffect(() => {
@@ -158,7 +162,7 @@ export function ImportPage() {
     let cancelled = false;
     const acceptsDrop = () => {
       const p = useImportStore.getState().phase;
-      return !isBusyPhase(p) && p !== 'complete' && p !== 'error';
+      return useUIStore.getState().archiveTask === null && !isBusyPhase(p) && p !== 'complete' && p !== 'error';
     };
 
     appWindow.onDragDropEvent((event) => {
@@ -248,6 +252,7 @@ export function ImportPage() {
           <div className="space-y-3">
             <DropZone
               isDragging={isDragging}
+              disabled={archiveLocked}
               onSelectFolder={handleSelectSource}
               onSelectFile={handleSelectSourceFile}
               dragLabel={t('import.dragOrClick')}
@@ -303,7 +308,7 @@ export function ImportPage() {
               )}
               <div className="flex justify-end gap-2 mt-4 shrink-0">
                 <Button variant="outline" onClick={handleReset}>{t('common.cancel')}</Button>
-                <Button onClick={startImport} disabled={importCount === 0 && !groupOnly}>
+                <Button onClick={startImport} disabled={archiveLocked || (importCount === 0 && !groupOnly)}>
                   {groupOnly ? t('import.createGroupOnly') : t('import.importCount', { count: importCount })}
                 </Button>
               </div>

@@ -8,6 +8,7 @@ import { useTimelineStore } from '../stores/timelineStore';
 import { useGroupStore } from '../stores/dataStore';
 import { useMapStore } from '../stores/mapStore';
 import { useImportStore } from '../stores/importStore';
+import { useUIStore } from '../stores/uiStore';
 import { useRescan } from '../hooks/useRescan';
 import { useRegenerateThumbnails } from '../hooks/useRegenerateThumbnails';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -26,7 +27,9 @@ export function SettingsPage() {
   const clearLocations = useMapStore((s) => s.clearLocations);
   const phase = useImportStore((s) => s.phase);
   const isImportActive = phase === 'scanning' || phase === 'analyzing' || phase === 'thumbnailing' || phase === 'importing';
-  const { isRescanning, handleRescan } = useRescan();
+  const { isRescanning, isBusy, handleRescan } = useRescan();
+  // During an import these buttons stay on: they explain why the archive cannot change
+  const archiveLocked = useUIStore((s) => s.archiveTask !== null);
   const { isRegenerating, handleRegenerate } = useRegenerateThumbnails();
   const [appVersion, setAppVersion] = useState<string>('');
   const [showImportWarning, setShowImportWarning] = useState(false);
@@ -69,6 +72,7 @@ export function SettingsPage() {
             placeholder={t('settings.noArchive')}
             actionLabel={config.archive_path ? t('common.change') : t('common.browse')}
             onAction={selectArchiveFolder}
+            disabled={archiveLocked}
           />
         </div>
 
@@ -155,7 +159,7 @@ export function SettingsPage() {
             <div>
               <Button
                 onClick={handleRescan}
-                disabled={isRescanning || isImportActive || !config.archive_path}
+                disabled={isBusy || !config.archive_path}
                 variant="secondary"
                 className="gap-2 w-full"
               >
@@ -167,11 +171,11 @@ export function SettingsPage() {
               <p className="mt-1 text-[11px] text-muted-foreground">{t('settings.rescanArchiveDesc')}</p>
             </div>
 
-            <CheckDates disabled={isRescanning || isRegenerating || isImportActive || !config.archive_path} />
+            <CheckDates disabled={isBusy || !config.archive_path} />
 
             <Button
               onClick={() => setShowRegenConfirm(true)}
-              disabled={isRegenerating || isImportActive || isRescanning || !config.archive_path}
+              disabled={isBusy || !config.archive_path}
               variant="secondary"
               className="gap-2 w-full"
             >
@@ -181,7 +185,7 @@ export function SettingsPage() {
 
             {/* Not destructive: only disconnects, no file or DB record is touched */}
             {config.archive_path && (
-              <Button onClick={handleCloseArchive} variant="outline" className="w-full">
+              <Button onClick={handleCloseArchive} disabled={archiveLocked} variant="outline" className="w-full">
                 {t('settings.closeArchive')}
               </Button>
             )}

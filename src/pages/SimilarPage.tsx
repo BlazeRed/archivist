@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { useTimelineStore } from '../stores/timelineStore';
 import { useUIStore } from '../stores/uiStore';
+import { useArchiveBusy } from '../hooks/useArchiveBusy';
 import { useTrashImages } from '../hooks/useTrash';
 import { ArchiveNotSet } from '../components/ArchiveNotSet';
 import { InfoPill, ROW_BUTTON } from '../components/FloatingSelectionBar';
@@ -42,7 +43,12 @@ function SimilarFinder() {
   const [viewing, setViewing] = useState<Image[]>([]);
   const selectImage = useTimelineStore((s) => s.selectImage);
 
+  const setArchiveTask = useUIStore((s) => s.setArchiveTask);
+  const isBusy = useArchiveBusy();
+
   const search = async () => {
+    if (isBusy) return;
+    setArchiveTask('similar');
     setProgress({ current: 0, total: 0 });
     const unlisten = await listen<SearchProgress>('similar_progress', (e) =>
       setProgress((prev) => ({ current: Math.max(prev?.current ?? 0, e.payload.current), total: e.payload.total })));
@@ -56,6 +62,7 @@ function SimilarFinder() {
     } finally {
       unlisten();
       setProgress(null);
+      setArchiveTask(null);
     }
   };
 
@@ -77,7 +84,7 @@ function SimilarFinder() {
         toolbar={hasResults && (
           <>
             <InfoPill>{t('similar.groups', { count: groups.length })}</InfoPill>
-            <Button variant="secondary" onClick={search} className={ROW_BUTTON}>
+            <Button variant="secondary" onClick={search} disabled={isBusy} className={ROW_BUTTON}>
               <SearchIcon />
               {t('similar.searchAgain')}
             </Button>
@@ -90,6 +97,7 @@ function SimilarFinder() {
               progress={progress}
               outcome={groups === null ? null : reviewed ? 'reviewed' : 'none'}
               onSearch={search}
+              disabled={isBusy}
             />
           </div>
         ) : (
@@ -114,10 +122,11 @@ function SimilarFinder() {
 
 /** Centre of the page whenever there are no groups to show: what the search does and its start
  *  button, then its progress, then the outcome. */
-function SearchPanel({ progress, outcome, onSearch }: {
+function SearchPanel({ progress, outcome, onSearch, disabled }: {
   progress: SearchProgress | null;
   outcome: 'none' | 'reviewed' | null;
   onSearch: () => void;
+  disabled: boolean;
 }) {
   const { t } = useTranslation();
   const searching = progress !== null;
@@ -150,7 +159,7 @@ function SearchPanel({ progress, outcome, onSearch }: {
           )}
         </div>
       ) : outcome !== null ? (
-        <Button variant="outline" onClick={onSearch} className="mt-5">
+        <Button variant="outline" onClick={onSearch} disabled={disabled} className="mt-5">
           <SearchIcon />
           {t('similar.searchAgain')}
         </Button>
@@ -162,7 +171,7 @@ function SearchPanel({ progress, outcome, onSearch }: {
             <li>{t('similar.step2')}</li>
             <li>{t('similar.step3')}</li>
           </ol>
-          <Button onClick={onSearch}>
+          <Button onClick={onSearch} disabled={disabled}>
             <SearchIcon />
             {t('similar.start')}
           </Button>

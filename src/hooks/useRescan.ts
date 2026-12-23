@@ -3,10 +3,10 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { invokeWithProgress } from '@/lib/progressToast';
 import { useAppConfigStore } from '../stores/appConfigStore';
-import { useImportStore } from '../stores/importStore';
 import { useTimelineStore } from '../stores/timelineStore';
 import { useMapStore } from '../stores/mapStore';
 import { useUIStore } from '../stores/uiStore';
+import { useArchiveBusy } from './useArchiveBusy';
 
 type MissingImage = { id: string; filename: string };
 
@@ -28,17 +28,14 @@ const TOAST_ID = 'rescan';
 export function useRescan() {
   const { t } = useTranslation();
   const { config } = useAppConfigStore();
-  const { isRescanning, setIsRescanning } = useUIStore();
-  const phase = useImportStore((s) => s.phase);
+  const { archiveTask, setArchiveTask } = useUIStore();
+  const isRescanning = archiveTask === 'rescan';
+  const isBusy = useArchiveBusy();
   const fetchImages = useTimelineStore((s) => s.fetchImages);
 
-  const isImportActive =
-    phase === 'scanning' || phase === 'analyzing' ||
-    phase === 'thumbnailing' || phase === 'importing';
-
   const handleRescan = async () => {
-    if (!config.archive_path || isRescanning || isImportActive) return;
-    setIsRescanning(true);
+    if (!config.archive_path || isBusy) return;
+    setArchiveTask('rescan');
     try {
       const result = await invokeWithProgress<RescanResult>({
         command: 'rescan_archive',
@@ -85,9 +82,9 @@ export function useRescan() {
     } catch (e) {
       toast.error(t('settings.rescanError', { error: String(e) }), { id: TOAST_ID, description: null });
     } finally {
-      setIsRescanning(false);
+      setArchiveTask(null);
     }
   };
 
-  return { isRescanning, handleRescan, isImportActive };
+  return { isRescanning, isBusy, handleRescan };
 }

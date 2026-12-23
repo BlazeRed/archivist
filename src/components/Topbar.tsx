@@ -21,7 +21,8 @@ export function Topbar() {
   const location = useLocation();
   const { phase } = useImportStore();
   const { settingsOpen, toggleSettings, trashCount, refreshTrashCount } = useUIStore();
-  const { isRescanning, handleRescan } = useRescan();
+  const { isRescanning, isBusy, handleRescan } = useRescan();
+  const archiveTask = useUIStore((s) => s.archiveTask);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
 
   const isImportActive = phase === 'scanning' || phase === 'analyzing' || phase === 'thumbnailing' || phase === 'importing';
@@ -60,7 +61,7 @@ export function Topbar() {
           <Button
             variant="ghost"
             onClick={handleOpenArchive}
-            disabled={isImportActive}
+            disabled={isBusy}
             className="h-11 min-w-0 justify-self-start gap-3 pl-[5px] pr-5"
           >
             <span className="w-[34px] h-[34px] rounded-full bg-linear-145 from-primary to-violet flex items-center justify-center shrink-0">
@@ -102,6 +103,7 @@ export function Topbar() {
               variant="ghost"
               size="icon-lg"
               onClick={() => handleNav('/import')}
+              disabled={archiveTask !== null}
               aria-label={t('nav.import')}
               className={cn('relative', isActive('/import') ? 'text-primary-ink bg-primary/12 hover:bg-primary/12' : 'text-muted-foreground')}
             >
@@ -122,7 +124,7 @@ export function Topbar() {
                 variant="ghost"
                 size="icon-lg"
                 onClick={handleRescan}
-                disabled={isRescanning || isImportActive}
+                disabled={isBusy}
                 aria-label={t('nav.rescan')}
                 className="text-muted-foreground"
               >
@@ -141,7 +143,8 @@ export function Topbar() {
                 variant="ghost"
                 size="icon-lg"
                 onClick={() => handleNav('/similar')}
-                disabled={isImportActive}
+                // Its own search must not lock the user out of the page showing its results
+                disabled={isBusy && archiveTask !== 'similar'}
                 aria-label={t('nav.similar')}
                 className={cn(isActive('/similar') ? 'text-primary-ink bg-primary/12 hover:bg-primary/12' : 'text-muted-foreground')}
               >

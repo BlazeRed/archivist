@@ -133,7 +133,7 @@ export function MapPage() {
   const { t } = useTranslation();
   const { config } = useAppConfigStore();
   const { locations, loading, fetchLocations, clearLocations } = useMapStore();
-  const { isRescanning, handleRescan } = useRescan();
+  const { isRescanning, isBusy, handleRescan } = useRescan();
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const allImages = useTimelineStore((s) => s.allImages);
   const navigate = useNavigate();
@@ -439,7 +439,7 @@ export function MapPage() {
             <MapCard>
               <p className="text-foreground text-sm mb-2">{t('map.noLocations')}</p>
               <p className="text-muted-foreground text-xs mb-4">{t('map.noLocationsHint')}</p>
-              <Button variant="secondary" onClick={handleRescan} disabled={isRescanning}>
+              <Button variant="secondary" onClick={handleRescan} disabled={isBusy}>
                 {isRescanning ? t('common.loading') : t('settings.rescanArchive')}
               </Button>
             </MapCard>

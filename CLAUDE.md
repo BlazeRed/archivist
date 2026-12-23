@@ -63,7 +63,7 @@ Tauri v2 desktop app. Two runtimes communicate via `invoke()`:
 | `timelineStore` | Year-range filter (`yearFrom`/`yearTo`), month filter, media type filter, selected image |
 | `groupUIStore` | Multi-selection state for group assignment |
 | `notificationStore` | Toast queue |
-| `uiStore` | Settings panel open/close, rescan-in-progress flag |
+| `uiStore` | Settings panel open/close, `archiveTask` (long operation running: rescan, thumbnails, dates, similar). While one runs, every button that starts another, imports, or changes the archive is `disabled` (`useArchiveBusy()`) |
 
 ### timelineStore filter shape
 

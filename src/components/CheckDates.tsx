@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { useTimelineStore } from '../stores/timelineStore';
+import { useUIStore } from '../stores/uiStore';
 import { formatTaken } from './ImageMetadata';
 import { invokeWithProgress } from '@/lib/progressToast';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,7 @@ const TOAST_ID = 'check-dates';
 /** Re-reads the dates of the archive and shows the wrong ones. Nothing changes until the user confirms. */
 export function CheckDates({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
+  const setArchiveTask = useUIStore((s) => s.setArchiveTask);
   const [checking, setChecking] = useState(false);
   const [changes, setChanges] = useState<DateChange[] | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
@@ -31,6 +33,7 @@ export function CheckDates({ disabled }: { disabled: boolean }) {
 
   const check = async () => {
     setChecking(true);
+    setArchiveTask('dates');
     try {
       const found = await invokeWithProgress<DateChange[]>({
         command: 'check_dates',
@@ -50,6 +53,7 @@ export function CheckDates({ disabled }: { disabled: boolean }) {
       toast.error(t('dates.error', { error: String(e) }), { id: TOAST_ID, description: null });
     } finally {
       setChecking(false);
+      setArchiveTask(null);
     }
   };
 
@@ -57,6 +61,7 @@ export function CheckDates({ disabled }: { disabled: boolean }) {
 
   const apply = async () => {
     setApplying(true);
+    setArchiveTask('dates');
     try {
       const result = await invoke<{ changed: number; failed: number }>('apply_date_changes', { imageIds: chosen.map((c) => c.id) });
       toast.success(t('dates.done', { count: result.changed }));
@@ -67,6 +72,7 @@ export function CheckDates({ disabled }: { disabled: boolean }) {
     }
     useTimelineStore.getState().fetchImages();
     setApplying(false);
+    setArchiveTask(null);
   };
 
   const toggle = (id: string) => setExcluded((prev) => {

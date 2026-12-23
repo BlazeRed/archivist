@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { invokeWithProgress } from '@/lib/progressToast';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { useUIStore } from '../stores/uiStore';
+import { useArchiveBusy } from './useArchiveBusy';
 
 type RegenerateThumbnailsResult = { regenerated: number; failed: number };
 
@@ -13,11 +13,13 @@ export function useRegenerateThumbnails() {
   const { t } = useTranslation();
   const { config } = useAppConfigStore();
   const bumpThumbnailCacheBust = useUIStore((s) => s.bumpThumbnailCacheBust);
-  const [isRegenerating, setIsRegenerating] = useState(false);
+  const { archiveTask, setArchiveTask } = useUIStore();
+  const isRegenerating = archiveTask === 'thumbnails';
+  const isBusy = useArchiveBusy();
 
   const handleRegenerate = async () => {
-    if (!config.archive_path || isRegenerating) return;
-    setIsRegenerating(true);
+    if (!config.archive_path || isBusy) return;
+    setArchiveTask('thumbnails');
     try {
       const result = await invokeWithProgress<RegenerateThumbnailsResult>({
         command: 'regenerate_thumbnails',
@@ -37,7 +39,7 @@ export function useRegenerateThumbnails() {
     } catch (e) {
       toast.error(t('settings.regenThumbnailsError', { error: String(e) }), { id: TOAST_ID, description: null });
     } finally {
-      setIsRegenerating(false);
+      setArchiveTask(null);
     }
   };
 
