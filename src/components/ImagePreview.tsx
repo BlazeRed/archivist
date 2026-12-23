@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, FolderIcon, ImageIcon, LoaderCircleIcon, Maximize2Icon, PlayIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react';
+import { ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, FolderIcon, ImageIcon, ImageOffIcon, LoaderCircleIcon, Maximize2Icon, PlayIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
@@ -111,6 +111,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
 
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imgSrc, setImgSrc] = useState('');
+  const [failedSrc, setFailedSrc] = useState(''); // URL the WebView could not draw
   const [playing, setPlaying] = useState(false);
   const [transcoding, setTranscoding] = useState(false);
 
@@ -141,6 +142,7 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
     return () => cancelAnimationFrame(id);
   }, [previewImage?.id, previewImage?.web_path, previewImage?.file_path, archivePath]);
 
+  const failed = imgSrc !== '' && failedSrc === imgSrc;
   const thumbSrc = getThumbnailUrl(archivePath, previewImage?.thumbnail_path, thumbnailCacheBust);
 
   const handlePlay = async () => {
@@ -180,15 +182,16 @@ export function PreviewCard({ image: previewImage, navImages, showOnMap, onShowI
         )}
         {previewImage.media_type !== 'video' && !thumbSrc && !imageLoaded && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <Spinner />
+            {failed ? <NoPreview filename={previewImage.filename} /> : <Spinner />}
           </div>
         )}
-        {previewImage.media_type !== 'video' && imgSrc && (
+        {previewImage.media_type !== 'video' && imgSrc && !failed && (
           <img
             src={imgSrc}
             alt={previewImage.filename}
             decoding="async"
             onLoad={() => setImageLoaded(true)}
+            onError={() => setFailedSrc(imgSrc)}
             className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
           />
         )}
@@ -372,6 +375,21 @@ export function GroupsButton({ groups, side }: { groups: ImageGroups; side: 'top
 export function Spinner() {
   return (
     <LoaderCircleIcon className="animate-spin size-8 text-muted-foreground" />
+  );
+}
+
+// Same list as RAW_EXTENSIONS in raw.rs
+const RAW_FILE = /\.(dng|cr2|cr3|nef|arw|raf)$/i;
+
+/** Shown in place of a photo the WebView cannot draw: says why, so the photo does not look broken. */
+export function NoPreview({ filename }: { filename: string }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="flex max-w-md flex-col items-center gap-2 px-14 text-center text-muted-foreground">
+      <ImageOffIcon className="size-8 opacity-60" strokeWidth={1.5} />
+      <p className="text-sm font-semibold text-foreground">{t('preview.unavailableTitle')}</p>
+      <p className="text-xs">{t(RAW_FILE.test(filename) ? 'preview.unavailableRaw' : 'preview.unavailableOther')}</p>
+    </div>
   );
 }
 

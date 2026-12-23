@@ -104,6 +104,9 @@
     "deselectMonth": "Deseleziona mese"
   },
   "preview": {
+    "unavailableTitle": "Anteprima non disponibile",
+    "unavailableRaw": "Archivist non è riuscito a ricavare un'anteprima da questo file RAW. Non significa che la foto sia danneggiata: alcune fotocamere non salvano un'anteprima visualizzabile. Per vederla, usa il pulsante “Cartella” e apri il file con un programma che supporta i RAW.",
+    "unavailableOther": "Archivist non può mostrare qui questo file. Il formato potrebbe non essere supportato, oppure il file è stato spostato o danneggiato. Usa il pulsante “Cartella” per trovarlo e aprirlo con un altro programma.",
     "empty": "Seleziona un'immagine per l'anteprima",
     "expand": "Apri anteprima completa",
     "favourite": "Aggiungi ai preferiti",

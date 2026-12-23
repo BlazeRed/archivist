@@ -8,7 +8,7 @@ import { makeVideoUrl, transcodeVideo, transcodeToastId, isTranscodeCancelled } 
 import { useTimelineStore } from '../stores/timelineStore';
 import { useAppConfigStore } from '../stores/appConfigStore';
 import { ImageMetadataView, useImageGroups, formatTaken } from './ImageMetadata';
-import { FavouriteButton, FolderButton, GroupsButton, MediaButton, Spinner, CHROME_BUTTON } from './ImagePreview';
+import { FavouriteButton, FolderButton, GroupsButton, MediaButton, NoPreview, Spinner, CHROME_BUTTON } from './ImagePreview';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { Image } from '../types';
@@ -49,6 +49,7 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
 
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imgSrc, setImgSrc] = useState('');
+  const [failedSrc, setFailedSrc] = useState(''); // URL the WebView could not draw
   const [transcoding, setTranscoding] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
 
@@ -60,6 +61,7 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
   const closing = useRef(false);
 
   const archivePath = trimArchivePath(config.archive_path);
+  const failed = imgSrc !== '' && failedSrc === imgSrc;
 
   // Reset when the image changes
   useEffect(() => {
@@ -174,15 +176,18 @@ function Viewer({ image, hideGroups, navImages }: { image: Image; hideGroups?: b
       {/* Photo layer: as large as possible between the chrome and the (optional) info panel */}
       <div className={cn('pointer-events-none absolute inset-0 flex items-center justify-center pt-18 pb-6 pl-16', infoOpen ? 'pr-[23rem]' : 'pr-16')}>
         {image.media_type !== 'video' && !imageLoaded && (
-          <div className="absolute inset-0 flex items-center justify-center"><Spinner /></div>
+          <div className={cn('absolute inset-0 flex items-center justify-center', infoOpen && 'pr-[21rem]')}>
+            {failed ? <NoPreview filename={image.filename} /> : <Spinner />}
+          </div>
         )}
-        {image.media_type !== 'video' && imgSrc && (
+        {image.media_type !== 'video' && imgSrc && !failed && (
           <img
             ref={imgRef}
             src={imgSrc}
             alt={image.filename}
             decoding="async"
             onLoad={handleLoad}
+            onError={() => setFailedSrc(imgSrc)}
             style={{ transformOrigin: '0 0' }}
             className={cn('pointer-events-auto max-w-full max-h-full object-contain shadow-float dark:shadow-none transition-opacity duration-200', imageLoaded ? 'opacity-100' : 'opacity-0')}
           />
