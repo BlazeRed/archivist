@@ -1,5 +1,5 @@
 import { useMemo, useCallback, useState, useRef, useEffect, memo, type ReactNode, type CSSProperties, type MouseEvent, type RefObject } from 'react';
-import { ImageOffIcon, PlayIcon, StarIcon, VideoIcon } from 'lucide-react';
+import { ImageOffIcon, PlayIcon, StarIcon, VideoOffIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { flushSync } from 'react-dom';
 import { List, RowComponentProps, useListRef } from 'react-window';
@@ -138,14 +138,11 @@ export const ThumbnailCell = memo(function ThumbnailCell({
             e.currentTarget.classList.remove('opacity-0');
           }}
         />
-      ) : image.media_type === 'video' ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-foreground/40">
-          <VideoIcon className="w-7 h-7" strokeWidth={1.5} />
-          <PlayIcon className="w-4 h-4 opacity-60" fill="currentColor" />
-        </div>
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-foreground/40">
-          <ImageOffIcon className="w-6 h-6" strokeWidth={1.5} />
+          {image.media_type === 'video'
+            ? <VideoOffIcon className="w-6 h-6" strokeWidth={1.5} />
+            : <ImageOffIcon className="w-6 h-6" strokeWidth={1.5} />}
           <p className="text-[8px] text-center px-1 leading-tight">{t('common.noThumbnail')}</p>
         </div>
       )}
@@ -154,11 +151,11 @@ export const ThumbnailCell = memo(function ThumbnailCell({
       <div className="absolute inset-0 bg-black/15 opacity-0 group-hover/thumb:opacity-100 transition-opacity pointer-events-none" />
 
 
-      {/* Video: duration pill (play glyph when duration is unknown) */}
+      {/* Video: duration pill (dashes when the duration is unknown, so it keeps its shape) */}
       {image.media_type === 'video' && (
         <span className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 text-[10px] font-semibold tabular-nums text-white bg-[rgba(0,20,45,.55)] rounded-full px-1.5 leading-4 pointer-events-none">
           <PlayIcon className="w-2.5 h-2.5" fill="currentColor" />
-          {image.duration_ms != null && formatDuration(image.duration_ms)}
+          {image.duration_ms != null ? formatDuration(image.duration_ms) : '–:––'}
         </span>
       )}
 
