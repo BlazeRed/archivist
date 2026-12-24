@@ -52,7 +52,9 @@ Archivist is a desktop media archive organizer that imports, indexes, and browse
 - **Not a photo hub** — no server, no device sync, no automatic phone backup. You decide what goes in, and when.
 - **Not a gallery first** — the timeline, map, groups, and favourites are there to help you navigate and check your archive.
 
-If you want an always-on service that collects photos from all your devices, a photo server such as [Immich](https://immich.app) is a better fit. The two can also work together: a photo server can read the folders Archivist creates.
+The closest app to Archivist is [Lap](https://github.com/julyx10/lap): also open source, local and for the desktop. Lap is a full photo manager that works on the folders you already have, with AI search, tags and faces. Archivist does less, on purpose: it copies scattered files into one tidy archive with a fixed layout. If you want to manage and browse your library every day, Lap is a better fit. The two can also work together: Lap can open the folders Archivist creates.
+
+If you want an always-on service that collects photos from all your devices, look at a photo server such as [Immich](https://immich.app).
 
 ## Why Archivist?
 
@@ -77,8 +79,10 @@ Grab the latest installer from [**GitHub Releases**](../../releases/latest).
 ### Import
 - **One page, source → destination** — pick the source (folder or files, drag-and-drop or button) and the destination in any order; the destination defaults to the open archive but can be any other archive
 - **Automatic analysis** as soon as both are set; changing the destination only re-plans, hashes are reused
-- **EXIF date extraction** — DateTimeOriginal, CreateDate, DateTime, filename-pattern parsing, with original filesystem-mtime preserved as last fallback
+- **Date detection**, in this order — capture date (EXIF, then XMP), date in the filename, date inside the video or EXIF modify date, and the file's own date as last fallback
 - **SHA-256 duplicate detection** — re-importing the same file is a no-op
+- **Nothing left out silently** — unsupported and unreadable files are listed before and after the import
+- **Group on import** — when importing a folder, optionally create a group with its media
 - **Conflict review** — choose a resolution per item or apply one to all, before anything is copied
 - **Completion summary** with stats and an error list; source cleanup is an optional action that always asks for confirmation
 
@@ -105,6 +109,7 @@ Grab the latest installer from [**GitHub Releases**](../../releases/latest).
 ### Map
 - Media with GPS coordinates shown as pins, clustered when zoomed out
 - Click a pin to see its photos
+- Map background needs a connection; your photos never leave your device
 
 ### Favourites
 - Star any media from the preview, the viewer or a multi-selection
@@ -114,23 +119,41 @@ Grab the latest installer from [**GitHub Releases**](../../releases/latest).
 - Create named logical collections — no physical folders created on disk
 - Add media from a full-screen picker that mirrors the timeline layout
 - Remove individual items from a group, choose the cover image
+- Move items to another group, or merge two groups
 - **Export a group** — copies all its files to a chosen destination folder
 
+### Similar photos
+- Finds resized or recompressed copies and shots taken within seconds of each other — on your device, without AI
+- Suggests which photo to keep in each set; you decide, and the others go to the Trash
+- **Keep all** stops a set from being suggested again
+
 ### Trash
-- Deleted media are moved to a `Trash/` folder inside the archive — Archivist never deletes files itself
+- Deleted media are moved to a `Trash/` folder inside the archive — Archivist never empties it
 - Restore single items or everything from the Trash page; emptying `Trash/` is left to you
 
 ### Archive management
 - **Rescan** button in the navbar for quick re-indexing after external changes
 - Rescan detects new files, relinks files moved by hand, fixes incorrect dates, relocates misplaced files, and generates missing thumbnails
 - Files missing from disk are **reported, never removed automatically** — you confirm which entries to drop
+- **Check dates** from Settings — lists saved dates that look wrong and changes only the ones you confirm
 - **Regenerate thumbnails** from Settings
 - Close and re-open an archive without restarting the app
 
 ### Settings
 - Light / dark / system theme
 - Bilingual UI (English / Italian) — folder names on disk are always in English regardless of language setting
-- Configurable thumbnail size (Small / Medium / Large)
+- Configurable thumbnail and group cover size (Small / Medium / Large)
+
+## Supported formats
+
+| Type | Formats |
+|------|---------|
+| Photos | JPG, PNG, GIF, WebP, TIFF, BMP, HEIC/HEIF, AVIF |
+| RAW | DNG, CR2, CR3, NEF, ARW, RAF |
+| Videos | MP4, MOV, MKV, AVI, WebM, M4V, 3GP, MPG/MPEG, WMV, VOB, FLV, MTS/M2TS |
+
+- RAW photos are shown through the preview embedded by the camera; their `.xmp` files are kept next to them
+- On Linux, MTS/M2TS videos are archived but have no thumbnail and cannot be converted for playback
 
 ## Archive layout on disk
 
@@ -139,13 +162,24 @@ Grab the latest installer from [**GitHub Releases**](../../releases/latest).
 ├── 2024/
 │   └── 06 - June/
 │       └── photo.jpg
+├── No Date/              # media with no date
 ├── Trash/
 │   └── ...
 └── .archivist/
     ├── archivist.db
-    └── thumbnails/
-        └── {sha256}.jpg
+    ├── thumbnails/
+    │   └── {sha256}.jpg
+    └── web/              # viewer copies (RAW, HEIC, converted videos)
 ```
+
+## Roadmap
+
+Ideas under evaluation, with no release date:
+
+- **Smart search** — find photos by describing them, with an AI model that runs on your device
+- **Smarter duplicate detection** — use the same local model to find similar photos
+
+Both would be optional: the AI model is not bundled with the app, and your photos never leave your device.
 
 ## Development
 
@@ -154,6 +188,7 @@ Grab the latest installer from [**GitHub Releases**](../../releases/latest).
 - Node.js 20+
 - Rust latest stable
 - Linux only: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`
+- Internet connection for the first build, which downloads ffmpeg
 
 ### Setup
 
